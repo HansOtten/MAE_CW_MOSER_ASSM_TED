@@ -1,0 +1,362 @@
+0010 ;
+0020 ;***************************************
+0030 ;**                                   **
+0040 ;**  EXTENDED ENHANCEMENTS (XRAE)     **
+0050 ;**  FOR SYNERTEK ASM/TED 1.0         **
+0060 ;**                                   **
+0070 ;**      COPYRIGHT (C) 1982           **
+0080 ;**     SATURN SOFTWARE LIMITED       **
+0090 ;**                                   **
+0100 ;**       DISK FILE XRAY2             **
+0110 ;**       FEBRUARY 17, 1982           **
+0120 ;**                                   **
+0130 ;***************************************
+0140 ;
+0150 ;THIS IS THE ACTUAL START OF THE NEW FILL BUFFER ROUTINE
+0160 ;IT IS ESSENTIALLY THE SAME AS THE ONE IN EXTENTED SYM
+0170 ;BASIC AND THE ONE IN SYM-FORTH.
+0180 ;
+0190
+0200 FILBUF     JSR ZERBUF    ;CLEAR BUFFER
+0210
+0220 STBUFF     LDY #$00      ;POINT TO START
+0230            STY *YMAX
+0240            STY *LEN
+0250 NEXCHR     CLV           ;BRANCH ALWAYS FLAG
+0260
+0270            JSR GETCH
+0280            CMP #SPC      ;IF CONTROL CHAR
+0290            BCC CTROLA    ;THEN PROCESS IT
+0300            JMP CHAR.     ;ELSE PROCESS CHARACTER
+0310
+0320 CTROLA     CMP #$01      ;SKIP TO START
+0330            BNE CTROLC    ;TRY FOR ^C
+0340            CPY *LEN      ;IF ALREADY AT START
+0350            BNE BEEP11
+0360            JMP BEEP1
+0370 BEEP11     JSR CRLFP
+0380            JSR KTA
+0390            BVC NEXCHR
+0400 KTA        LDA KTMFLG
+0410            BEQ DUMA
+0420 CTROLA1    DEY           ;BACK UP TO START
+0430            JSR BCKSPC
+0440            CPY *LEN
+0450            BNE CTROLA1
+0460            RTS
+0470 DUMA       JSR CRLF
+0480            LDY *LEN
+0490            RTS
+0500 ;
+0510 CTROLC     CMP #$03      ;TURN OFF AUTO?
+0520            BNE CTROLH    ;TRY FOR BS
+0530            LDX #$00      ;GET A ZERO
+0540            STX INCBY
+0550            STX INCBY+1
+0560            STX AUTO
+0570            JMP NEW.HOT
+0580 ;
+0590 CTROLH     CMP #BS       ;BACK SPACE?
+0600            BNE CTROLI    ;NO
+0610            LDX KTMFLG    ;IGNORE IF DUMB SET
+0620            BEQ NEXCHR
+0630            CPY *LEN      ;YES- AT START ALREADY?
+0640            BNE CTROLH1   ;DO A BACK SPACE
+0650            JMP CTROLZ1
+0660 CTROLH1    DEY           ;FALL THROUGH WITH BS
+0670
+0680 CTROLI     CMP #$09      ;HORZ TAB?
+0690            BNE CTROLJ    ;TRY FOR LINE FEED
+0700            CPY #$50      ;YES- AT END ALREADY?
+0710            BCS CTROLA+4  ;YES
+0720            LDA CRT,Y     ;NO- DUMP CHAR THEN
+0730            BEQ CTROLA+4  ;BUT NOT IF ITS A NULL
+0740            INY
+0750 ;
+0760 CTROLJ     CMP #$0A      ;AUTO WITH STEP 1?
+0770            BNE CTRLU
+0780            LDX #$00
+0790            STX INCBY+1
+0800            INX
+0810            STX INCBY
+0820            STX AUTO
+0830            JMP CTRLM
+0840 ;
+0850 CTRLU      CMP #$15      ;CONTROL-U ?
+0860            BNE CTRLD     ;NO
+0870            LDA #$01      ;SET DIRECTION TO UP
+0880            STA *DIREC
+0890            BNE CTRLM     ;DO CRLF
+0900 ;
+0910 CTRLD      CMP #$04      ;CONTROL-D ?
+0920            BNE CTROLM    ;NO
+0930            LDA #$00      ;SET DIRECTION TO DOWN
+0940            STA *DIREC
+0950            BEQ CTRLM
+0960 ;
+0970 CTROLM     CMP #$0D      ;RETURN?
+0980            BNE CTROLP    ;NO
+0990 CTRLM      CPY *LEN
+1000            BNE CTRM      ;NO
+1010            LDA *APP      ;SCROLLING ?
+1020            BEQ CTRM      ;NO
+1030            LDA #$A0      ;INSERT BLANK
+1040            STA CRT,Y
+1050            INY
+1060 CTRM       JSR EEOF
+1070            LDA #SPC
+1080            STA CRT,Y
+1090            INY
+1100            STY ADDPAD
+1110 CTLM.L     STA CRT,Y
+1120            INY
+1130            CPY #$55
+1140            BNE CTLM.L
+1150            LDX #$00      ;SET R(X) TO ZERO
+1160            JMP CMD.PR    ;PROCESS COMMANDS
+1170 ;
+1180 BEEP1      JSR BEEP
+1190 NEXCHR1    JMP NEXCHR
+1200 ;
+1210 CTROLP     CMP #$10      ;TOGGLE PRINTER ON?
+1220            BNE CTROLS
+1230            LDX #$04      ;START ON LINE 4
+1240            LDA PRINT/CTL ;GET CURRENT STATE
+1250            BEQ CTROLP1
+1260            LDX #$00
+1270            STX PAGE/NUM  ;ZERO PAGE COUNT
+1280 CTROLP1    STX PRINT/CTL ;SET NEW STATE
+1290            STX LINE/CNT  ;SET LINE COUNT
+1300            BVC NEXCHR1
+1310 ;
+1320 CTROLS     CMP #$13      ;MONITOR JUMP?
+1330            BNE CTROLT    ;NO
+1340            JSR MON.I/O   ;SET I/O FOR MONITOR
+1350            JSR USRENT
+1360            JSR RAE.I/O
+1370            JMP NEW.HOT
+1380
+1390 CTROLT     CMP #$14      ;TOGGLE CASSETTE?
+1400            BNE CTROLX    ;NO
+1410            JSR GETCH
+1420            CMP #$30      ;CASSETE 0?
+1430            BNE CTROLT1   ;NO-
+1440            JSR TOGO      ;YES- DO IT TO IT
+1450            BVC NEXCHR1
+1460 CTROLT1    CMP #$31      ;CASSETTE 1 THEN?
+1470            BNE BEEP1     ;NO BEEP THE OPERATOR
+1480            JSR TOG1      ;YES DO
+1490            BVC NEXCHR1
+1500 CTROLX     CMP #$18      ;CANCEL LINE?
+1510            BNE CTROLY    ;NO
+1520            LDX #$00
+1530            LDA *APP
+1540            BEQ CTROLXO
+1550            STX *APP      ;CLEAR APPEND MODE
+1560            STX *LEN
+1570            JMP CTRLM
+1580 CTROLXO    STX *LEN
+1590            CPY *LEN
+1600            BEQ CTROLX1
+1610            JSR KTA
+1620 CTROLX1    JSR EEOF
+1630            JSR CRLFP     ;ECHO IF PRINTER ON
+1640            JMP FILBUF
+1650 ;
+1660 CTROLY     CMP #$19      ;CONTROL Y?
+1670            BNE CTROLZ    ;NO
+1680 CTROLY1    JSR MON.I/O   ;SET FOR MONITOR
+1690            JSR GETCOM+3
+1700            JSR DISPAT
+1710            JSR ERMSG
+1720            JSR RAE.I/O
+1730            JMP NEW.HOT
+1740 ;
+1750 CTROLZ     CMP #$1A      ;SKIP TO END?
+1760            BNE ESCAPE    ;NO
+1770 CTROLZ1    LDA CRT,Y     ;YES
+1780            BEQ CTROLZ2
+1790            JSR ECHAR.VEC
+1800            INY
+1810            BVC CTROLZ1
+1820 CTROLZ2    JSR EEOF
+1830            BVC NEXCHR2
+1840
+1850 ESCAPE     CMP #$1B      ;SKIP TO CHARACTER?
+1860            BNE ECHO      ;NO
+1870            JSR GETCH
+1880            STA *SCRATCH
+1890 ESCAPE1    LDA CRT,Y
+1900            BEQ CTROLZ2
+1910            JSR ECHAR.VEC
+1920            INY
+1930            CMP *SCRATCH
+1940            BEQ NEXCHR2
+1950            CPY #$50
+1960            BCC ESCAPE1
+1970 NEXCHR2    JMP NEXCHR1
+1980
+1990 ECHO       CMP #BS       ;CNTRL-H ?
+2000            BEQ ECHO1     ;ECHO IT
+2010            CMP #$02      ;CNTRL-B ?
+2020            BEQ ACCEPT1   ;BLANK LINE
+2030            CMP #SPC      ;PRINTABLE ?
+2040            BCC NEXCHR2   ;NO-IGNORE
+2050 ECHO1      JSR ECHAR.VEC
+2060            BVC NEXCHR2
+2070
+2080 CHAR.      CMP #$5F      ;DELETE?
+2090            BEQ DELETE
+2100            CMP #$7F      ;DELETE?
+2110            BNE ACCEPT
+2120
+2130 DELETE     CPY *LEN      ;ALREADY AT START?
+2140            BEQ BEEP2
+2150            JSR DELCHR
+2160            JSR MOVDWN
+2170            BVC NEXCHR2
+2180 BEEP2      JMP BEEP1
+2190
+2200 ACCEPT     JSR INSERT
+2210            BVC NEXCHR2
+2220 ;
+2230 ACCEPT1    LDA #$A0      ;INSERT BLANK
+2240            JSR INSERT
+2250            JMP CTRLM     ;DO CRLF
+2260 ;
+2270 ;
+2280 UPDATE     LDA KTMFLG
+2290            BEQ UPDATE4
+2300            STY *SCRATCH
+2310 UPDATE1    LDA CRT,Y
+2320            BNE UPDATE2
+2330            LDA #SPC
+2340 UPDATE2    JSR TOUT
+2350            INY
+2360            CPY *YMAX
+2370            BCC UPDATE1
+2380 UPDATE3    LDA #BS
+2390            JSR TOUT
+2400            DEY
+2410            CPY *SCRATCH
+2420            BNE UPDATE3
+2430 UPDATE4    LDA #$80
+2440            STA *UPDFLG
+2450            RTS
+2460 ;
+2470 EEOF       LDA KTMFLG
+2480            BEQ EEOF3
+2490            STY *SCRATCH
+2500 EEOF1      LDA #SPC
+2510            JSR TOUT
+2520            INY
+2530            CPY *YMAX     ;DON'T ERASE TOO MUCH!
+2540            BCC EEOF1
+2550 EEOF2      LDA #BS
+2560            JSR TOUT
+2570            DEY
+2580            CPY *SCRATCH
+2590            BNE EEOF2
+2600 ;
+2610 EEOF3      RTS
+2620
+2630 INSERT     PHA           ;SAVE CHARACTER
+2640            TYA           ;SAVE Y TOO
+2650            PHA
+2660            LDX #$01      ;FIND BUFFER END
+2670 INSERT1    LDA CRT,Y
+2680            BEQ INSERT2
+2690            INY
+2700            INX
+2710            BVC INSERT1
+2720
+2730 INSERT2    CPY *YMAX
+2740            BCC INSERT20  ;UPDATE YMAX
+2750            INY
+2760            STY *YMAX     ;IF NECESSARY
+2770            DEY
+2780 INSERT20   CPY #$50      ;PASSED END?
+2790            BCC INSERT3   ;NOPE
+2800            PLA           ;YES- RESTORE AND BEEP
+2810            TAY
+2820            PLA
+2830            JSR BEEP
+2840            BVC INSERT4
+2850
+2860 INSERT3    LDA CRT,Y
+2870            INY
+2880            STA CRT,Y
+2890            DEY
+2900            DEY
+2910            DEX
+2920            BNE INSERT3
+2930            PLA
+2940            TAY
+2950            PLA
+2960            STA CRT,Y
+2970            JSR ECHAR.VEC
+2980            INY
+2990 INSERT4    JSR UPDATE
+3000            RTS
+3010
+3020 MOVDWN     TYA
+3030            PHA           ;SAVE Y
+3040 MOVDWN1    LDA CRT,Y
+3050            BEQ MOVDWN2
+3060            DEY
+3070            STA CRT,Y
+3080            INY
+3090            INY
+3100            BVC MOVDWN1
+3110 MOVDWN2    DEY
+3120            STA CRT,Y
+3130            PLA           ;RESTORE Y
+3140            TAY
+3150            DEY
+3160            JSR UPDATE
+3170            DEC *YMAX
+3180            RTS
+3190 ;
+3200 DELCHR     LDX PRINT/CTL ;ECHO BACK SL
+3210            BEQ DELCHR1
+3220            LDA #BKSL
+3230            JSR TTYOUT
+3240 DELCHR1    LDX KTMFLG
+3250            BNE DELCR
+3260            LDA #BKSL
+3270            JMP TOUT
+3280 DELCR      JSR BCKSPC
+3290            LDA #SPC
+3300            JSR TOUT
+3310 BCKSPC     LDA #BS
+3320            JMP TOUT
+3330 ;
+3340 ;ECHO CRLF TO PRINTER IF PRINT/CTL IS SET
+3350 ;
+3360 CRLFP      LDX PRINT/CTL ;IF PRINTER OFF
+3370            BEQ CRLFP1    ;THEN RETURN
+3380            PHA           ;SAVE R(A) ON STACK
+3390            LDA #$0D      ;ECHO CARRIAGE RETURN
+3400            JSR TTYOUT
+3410            LDA #$0A      ;ECHO LINE FEED
+3420            JSR TTYOUT
+3430            PLA           ;RESTORE R(A)
+3440 CRLFP1     RTS
+3450 ;
+3460 ;SUBROUTINE TO CLEAR INPUT BUFFER TO NULLS
+3470 ;
+3480 ZERBUF     LDY #$55
+3490            LDA #$00
+3500 ZERBUF1    STA CRT,Y
+3510            DEY
+3520            BPL ZERBUF1
+3530            RTS
+3540 ;
+3550 MESSUB     LDA TEXT,Y
+3560            BEQ MESSUB1
+3570            JSR ECHAR.VEC
+3580            INY
+3590            BNE MESSUB
+3600 MESSUB1    RTS
+3610 ;
+3620            .CT XRAY3

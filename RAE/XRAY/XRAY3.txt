@@ -1,0 +1,458 @@
+0010 ;
+0020 ;***************************************
+0030 ;**                                   **
+0040 ;**  EXTENDED ENHANCEMENTS (XRAE)     **
+0050 ;**  FOR SYNERTEK ASM/TED 1.0         **
+0060 ;**                                   **
+0070 ;**      COPYRIGHT (C) 1982           **
+0080 ;**     SATURN SOFTWARE LIMITED       **
+0090 ;**                                   **
+0100 ;**          DISK FILE XRAY3          **
+0110 ;**          FEBRUARY 17,1982         **
+0120 ;**                                   **
+0130 ;***************************************
+0140 ;
+0150 ; THIS IS THE START OF THE NEW COMMAND PROCESSOR
+0160 ;
+0170 CMD.PR     JSR CRLF      ;DO CRLF
+0180            LDA AUTO      ;CHECK AUTO FLAG
+0190            BNE NOCM      ;INSERT IF SET
+0200            LDA *APP
+0210            BEQ NXCO
+0220            LDA *UPDFLG
+0230            BNE NOCM      ;INSERT IF SET
+0240            JMP PRMT.OT
+0250 NXCO       LDX #$00
+0260 NXC        LDY #$00      ;START OF LINE
+0270            JSR PAS.SPCS  ;SKIP SPACES
+0280            CPY #$50      ;LINE EMPTY ?
+0290            BCS NOCM      ;YES
+0300            LDA CMD,X     ;TEST AGAINST
+0310            BEQ NOCM      ;COMMAND TABLE
+0320            CMP CRT,Y
+0330            BEQ NXTLT
+0340            ORA #$20
+0350            CMP CRT,Y
+0360            BNE NXT.D
+0370 NXTLT      LDA CRT+1,Y
+0380            AND #$DF
+0390            CMP CMD+1,X
+0400            BEQ FOUD
+0410 NXT.D      INX           ;NEXT COMMAND
+0420            INX
+0430            INX
+0440            INX
+0450            BNE NXC
+0460 NOCM       LDX #$00      ;CAN'T FIND
+0470            RTS           ;LET RAE PROCESS
+0480 FOUD       LDA CMD+2,X   ;GET ROUTINE ADDRESS
+0490            STA SCRATO
+0500            LDA CMD+3,X
+0510            STA SCRATO+1
+0520            JSR NXT.FLD   ;SKIP TO NEXT FIELD
+0530            JMP (SCRATO)  ;EXECUTE COMMAND
+0540 ;
+0550 ;COMMAND TABLE
+0560 ;
+0570 CMD        .BY 'ED'      ;EDIT
+0580            .SI EDIT
+0590            .BY 'AD'      ;ADDRESS
+0600            .SI ADR
+0610            .BY 'AP'      ;APPEND
+0620            .SI APPEND
+0630            .BY 'EX'      ;EXECUTE
+0640            .SI EXEC
+0650            .BY 'FL'      ;FILE
+0660            .SI FILE
+0670            .BY 'TA'      ;TAPE SPEED
+0680            .SI TAPE
+0690            .BY 'SO'      ;HYPERSORT
+0700            .SI SORT
+0710            .BY 'SA'      ;SAVE
+0720            .SI SAVE
+0730            .BY 'RE'      ;RESTORE FILE
+0740            .SI RESTORE
+0750 ;
+0760 ; LEAVE ROOM FOR THREE MORE COMMANDS
+0770 ;
+0780            .BY $00 $00 $00 $00
+0790            .BY $00 $00 $00 $00
+0800            .BY $00 $00 $00 $00
+0810            .BY $00       ;END OF TABLE
+0820 ;
+0830 EDERR      LDA #$ED      ;ERROR IN COMMAND
+0840            JMP ERROO
+0850 ;
+0860 EDIT       LDA CRT,Y     ;TEST FOR LINE #
+0870            CMP #$30
+0880            BCC NOCM      ;NO
+0890            CMP #$3A
+0900            BCS NOCM      ;NO-LET RAE PROCESS
+0910 EDIT1      LDX #$08
+0920            JSR ASC.SP>DEC ;GET LINE #
+0930            JSR SET.F2    ;GET LINE ADDRESS
+0940            BEQ TOLAR     ;NOT IN FILE
+0950            BCS TOLAR     ;NO IN FILE
+0960            JSR ZERBUF    ;CLEAR BUFFER
+0970            LDX #$00
+0980            LDA FIRST+1   ;PUT LINE # INTO
+0990            JSR NUM.BUF   ;BUFFER
+1000            LDA FIRST
+1010            JSR NUM.BUF
+1020            LDY #$02
+1030 NEW.CR     LDA (SCRATO),Y ;MOVE LINE
+1040            BMI ENDLN     ;TO BUFFER
+1050            STA CRT,X
+1060            INX
+1070            INY
+1080            BNE NEW.CR
+1090 ENDLN      AND #$7F
+1100            STA CRT,X
+1110            LDA #$04      ;PROTECT LINE #
+1120            STA *LEN
+1130            INY
+1131            INY
+1132            INY
+1133            INY
+1140            INY
+1150            STY *YMAX
+1160            LDY #$00
+1170            STY *UPDFLG
+1180            STY AUTO      ;CLEAR AUTO MODE
+1190            STY INCBY
+1200            STY INCBY+1
+1210 DO.NUM     LDA CRT,Y
+1220            JSR ECHAR.VEC
+1230            INY
+1240            CPY *LEN
+1250            BCC DO.NUM
+1260            LDA #']
+1270            JSR ECHAR.VEC
+1280            CLV
+1290            JMP CTROLZ1   ;START TO EDIT
+1300 ;
+1310 TOLAR      LDA #$00      ;CLEAR SCROLLING
+1320            STA *APP
+1330            JMP PRMT.OT   ;IGNORE COMMAND
+1340 ;
+1350 NUM.BUF    PHA           ;INSERT LINE #
+1360            LSR A         ;INTO BUFFER
+1370            LSR A
+1380            LSR A
+1390            LSR A
+1400            ORA #$30
+1410            STA CRT,X
+1420            INX
+1430            PLA
+1440            AND #$0F
+1450            ORA #$30
+1460            STA CRT,X
+1470            INX
+1480            RTS
+1490 ;
+1500 ADR        LDX #$08
+1510            JSR ASC.SP>DEC ;GET LINE #
+1520            LDA #$FF
+1530            STA LAST+1
+1540            JSR SET.F2    ;GET LINE ADDRESS
+1550            BEQ NOFUD     ;NOT THERE
+1560            BCS NOFUD     ;NOT THERE
+1570            LDA *SCRATO+1 ;PRINT ADDRESS
+1580            JSR OUT.BYT
+1590            LDA *SCRATO
+1600            JSR OUT.BYT
+1610 NOFUD      JSR CRLF
+1620            JMP PRMT.OT
+1630 ;
+1640 APPEND     LDA #$01      ;SET APPEND FLAG
+1650            STA *APP
+1660            STA *DIREC    ;DIRECTION IS UP
+1670            LDA CRT,Y     ;TEST FOR LINE #
+1680            CMP #$30
+1690            BCC APERR     ;NO
+1700            CMP #$3A
+1710            BCS APERR     ;NO
+1720            JMP EDIT1     ;EDIT LINE
+1730 APERR      LDA #$00
+1731            STA *APP
+1732            JMP EDERR
+1740 ;
+1750 PART2      JSR ZERBUF    ;CLEAR BUFFER
+1760            LDA AUTO      ;TEST FOR AUTO MODE
+1770            BEQ PART3     ;NO
+1780            JMP FILBUF    ;CONTINUE IN AUTO MODE
+1790 PART3      LDA *DIREC
+1800            BEQ DOWN      ;DOWN
+1810            LDY #$00
+1820            LDA *UPDFLG
+1830            BEQ ANO1
+1840 ANO        LDA (SCRATO),Y
+1850            CMP #$A0      ;TEST END OF LINE
+1860            BCS NEXT      ;YES
+1870 ANO1       INC *SCRATO   ;NEXT CHAR
+1880            BNE ANO
+1890            INC *SCRATO+1
+1900            BNE ANO
+1910 NEXT       LDY #$02      ;LINE # INTO
+1920            LDA #$00
+1930            STA *UPDFLG
+1940 NEXT1      LDX #$00      ;BUFFER
+1950            LDA (SCRATO),Y
+1960            JSR NUM.BUF   ;HIGH BYTE
+1970            DEY
+1980            LDA (SCRATO),Y
+1990            JSR NUM.BUF   ;LOW BYTE
+2000            INY           ;START OF TEXT
+2010            INY
+2020            LDA (SCRATO),Y ;TEST END OF FILE
+2030            BEQ END.FIL   ;YES
+2040            JMP NEW.CR    ;EDIT LINE
+2050 END.FIL    LDA #$00      ;STOP SCROLLING
+2060            STA *APP
+2070            JMP FILBUF    ;INPUT FROM KEYBOARD
+2080 DOWN       JSR FIL.BOT   ;TEST BOTTOM OF FILE
+2090            BEQ END.FIL   ;YES
+2100            LDA #$02
+2110            STA *LEN
+2120 SUBL       SEC
+2130            LDA *SCRATO
+2140            SBC *LEN      ;NEXT CHAR DOWN
+2150            STA *SCRATO
+2160            BCS TSTL
+2170            DEC *SCRATO+1
+2180 TSTL       LDA #$01
+2190            STA *LEN
+2200            LDY #$01
+2210            JSR FIL.BOT   ;START OF FILE ?
+2220            BEQ NEXT1     ;YES
+2230            LDY #$00
+2240            LDA (SCRATO),Y ;START OF LINE ?
+2250            CMP #$A0
+2260            BCC SUBL      ;NO
+2270            JMP NEXT      ;EDIT LINE
+2280 ;
+2290 FIL.BOT    LDA *SCRATO+1 ;TEST FOR START
+2300            CMP TXST+1    ;OF FILE
+2310            BNE LARG
+2320            LDA *SCRATO
+2330            CMP TXST
+2340 LARG       RTS
+2350 ;
+2360 EXEC       JSR GET.N     ;GET ADDRESS
+2370            LDA #$01      ;SET EXECUTE FLAG
+2380            STA *EXFLG
+2390            STA *NUMFLG
+2400            LDA *PROC>ADDRS ;SET START OF FILE
+2410            STA *EXPTR
+2420            LDA *PROC>ADDRS+1
+2430            STA *EXPTR+1
+2440            JMP PRMT.OT   ;FETCH CHARACTERS
+2450 ;
+2460 EXECT      STY *SAVEYY
+2470            LDA *NUMFLG   ;LINE # TO SKIP ?
+2480            BEQ NOSKP     ;NO
+2490            CLC
+2500            LDA *EXPTR    ;SKIP LINE #
+2510            ADC #$02
+2520            STA *EXPTR
+2530            BCC GETCR
+2540            INC *EXPTR+1
+2550 GETCR      LDA #$00      ;CLEAR FLAG
+2560            STA *NUMFLG
+2570            LDA #$0D      ;END OF LINE
+2580            RTS
+2590 NOSKP      LDY #$00
+2600            LDA (EXPTR),Y ;GET NEXT CHAR
+2610            BEQ FINEX     ;END OF FILE
+2620            BPL NOED      ;NOT END OF LINE
+2630            INC *NUMFLG   ;SET FLAG
+2640 NOED       AND #$7F
+2650            INC *EXPTR    ;NEXT CHAR POINTER
+2660            BNE RTSE
+2670            INC *EXPTR+1
+2680 RTSE       LDY *SAVEYY
+2690            RTS
+2700 FINEX      LDA #$00      ;CLEAR EXECUTE FLAG
+2710            STA *EXFLG
+2720            JMP NEW.HOT   ;RESTART RAE
+2730 ;
+2740 GET.N      LDX #$00      ;HEX MODE
+2750            CPY #$50      ;END OF LINE ?
+2760            BCS N.PAR     ;YES
+2770            STX HEX/DEC
+2780            JMP PR.LAB.S  ;GET NUMBER
+2790 N.PAR      JMP EDERR
+2800 ;
+2810 RESTORE    LDA TXST
+2820            STA *PROC>ADDRS
+2830            LDA TXST+1
+2840            STA *PROC>ADDRS+1
+2850            LDY #$02
+2860            LDA (PROC>ADDRS),Y
+2870            BNE NXTL1
+2880            LDA #$A0
+2890            STA (PROC>ADDRS),Y
+2900            BNE NXTL1
+2910 ;
+2920 FILE       JSR GET.N     ;GET ADDRESS
+2930            LDA *PROC>ADDRS ;SET FILE START
+2940            STA TXST
+2950            LDA *PROC>ADDRS+1
+2960            STA TXST+1
+2970            JMP NXTL1
+2980 NXTL       JSR IPADDS
+2990            JSR IPADDS
+3000 NXTL2      JSR IPADDS
+3010 NXTL1      LDY #$02
+3020            LDA (PROC>ADDRS),Y
+3030            BEQ ENDFIL
+3040            BMI NXTL
+3050            BPL NXTL2
+3060 ;
+3070 IPADDS     INC *PROC>ADDRS
+3080            BNE IPADDS1
+3090            INC *PROC>ADDRS+1
+3100 IPADDS1    RTS
+3110 ;
+3120 ENDFIL     LDA *PROC>ADDRS ;SET FILE END
+3130            STA *TPRES
+3140            LDA *PROC>ADDRS+1
+3150            STA *TPRES+1
+3160            JMP RAE.WARM  ;OUTPUT FILE INFO
+3170 ;
+3180 TAPE       CPY #$50      ;NO PARAMETERS ?
+3190            BCS TERR      ;YES
+3200            JSR ACCESS
+3210            LDA CRT,Y
+3220            CMP #$31      ; 1 ?
+3230            BEQ SPD1      ;YES
+3240            CMP #$32      ; 2 ?
+3250            BEQ SPD2      ;YES
+3260 TERR       JMP EDERR
+3270 SPD1       LDA #$46      ;SET TO SYM x 1 SPEED
+3280            LDX #$33
+3290            LDY #$5A
+3300 STORE      STA HSBDRY
+3310            STX TAPET1
+3320            STY TAPET2
+3330            JMP PRMT.OT
+3340 SPD2       LDA #$23      ;SET TO SYM x 2 SPEED
+3350            LDX #$19
+3360            LDY #$2D
+3370            BNE STORE
+3380 ;
+3390 SORT       LDX #$00      ;CLEAR EXCH FLAG
+3400            LDA STST      ;START AT BEGINNING
+3410            STA *NXT.PTR
+3420            LDA STST+1
+3430            STA *NXT.PTR+1
+3440            LDY #$02      ;TEST FOR EMPTY
+3450            LDA (NXT.PTR),Y
+3460            BEQ SORT.EXIT ;YES
+3470 NXT.LABEL  LDA *NXT.PTR  ;MAKE NEXT LABEL
+3480            STA *CURNT    ;CURRENT LABEL
+3490            LDA *NXT.PTR+1
+3500            STA *CURNT+1
+3510            LDY #$01      ;FIND NEXT LABEL
+3520 FIND.NXT   INY
+3530            LDA (CURNT),Y
+3540            BPL FIND.NXT
+3550            JSR CALC.NXT  ;CHECK FOR END OF FILE
+3560            LDY #$02
+3570            LDA (NXT.PTR),Y
+3580            BNE COMPARE1
+3590            TXA           ;TEST FOR NEXT PASS
+3600            BNE SORT      ;YES
+3610 SORT.EXIT  JMP PRMT.OT
+3620 COMPARE    INY           ;COMPARE CURRENT LABEL
+3630 COMPARE1   LDA (CURNT),Y ;WITH NEXT LABEL
+3640            EOR (NXT.PTR),Y ;AND EXCHANGE IF
+3650            BMI END.LABEL ;NECESSARY
+3660            LDA (NXT.PTR),Y
+3670            CMP (CURNT),Y
+3680            BCC EXCHANGE
+3690            BNE NXT.LABEL
+3700            BEQ COMPARE
+3710 END.LABEL  LDA (NXT.PTR),Y ;END OF LABEL
+3720            BPL END.CURNT
+3730            AND #$7F      ;END OF NEXT LABEL
+3740            CMP (CURNT),Y
+3750            BEQ EXCHANGE
+3760            BCC EXCHANGE
+3770            BCS NXT.LABEL
+3780 END.CURNT  ORA #$80      ;END OF CURRENT LABEL
+3790            CMP (CURNT),Y
+3800            BEQ NXT.LABEL
+3810            BCS NXT.LABEL
+3820 EXCHANGE   LDY #$00      ;EXCHANGE LABELS
+3830            LDA (CURNT),Y
+3840            STA (PUREC),Y
+3850            INY
+3860            LDA (CURNT),Y
+3870            STA (PUREC),Y
+3880 CL1        INY
+3890            LDA (CURNT),Y
+3900            STA (PUREC),Y
+3910            BPL CL1
+3920            LDY #$00
+3930            LDA (NXT.PTR),Y
+3940            STA (CURNT),Y
+3950            INY
+3960            LDA (NXT.PTR),Y
+3970            STA (CURNT),Y
+3980 CL2        INY
+3990            LDA (NXT.PTR),Y
+4000            STA (CURNT),Y
+4010            BPL CL2
+4020            JSR CALC.NXT
+4030            LDY #$00
+4040            LDA (PUREC),Y
+4050            STA (NXT.PTR),Y
+4060            INY
+4070            LDA (PUREC),Y
+4080            STA (NXT.PTR),Y
+4090 CL3        INY
+4100            LDA (PUREC),Y
+4110            STA (NXT.PTR),Y
+4120            BPL CL3
+4130            INX           ;SET EXCH FLAG
+4140            BNE NXT.LAB
+4150            INX
+4160 NXT.LAB    JMP NXT.LABEL
+4170 CALC.NXT   TYA           ;CALCULATE VALUE OF
+4180            SEC           ;NEXT POINTER FROM VALUE
+4190            ADC *CURNT    ;OF CURRENT POINTER
+4200            STA *NXT.PTR  ;AND Y
+4210            LDA *CURNT+1
+4220            ADC #$00
+4230            STA *NXT.PTR+1
+4240            RTS
+4250 ;
+4260 SAVE       JSR ACCESS
+4270            JSR GET.N     ;GET ID
+4280            LDA *PROC>ADDRS
+4290            STA ID
+4300            JSR PAS.SPCS
+4310            JSR GET.N     ;GET ADDR1
+4320            LDA *PROC>ADDRS
+4330            STA SAL
+4340            LDA *PROC>ADDRS+1
+4350            STA SAH
+4360            JSR PAS.SPCS
+4370            JSR GET.N     ;GET ADDR2
+4380            LDA *PROC>ADDRS
+4390            STA EAL
+4400            LDA *PROC>ADDRS+1
+4410            STA EAH
+4420            LDA #$04
+4430            STA TAPDEL    ;SET DELAY
+4440            LDY #$80
+4450            JSR DUMPT     ;WRITE TO TAPE
+4460            JMP PRMT.OT
+4470 ;
+4480 TEXT       .BY 'X-RAY 2.0  BY  J. BROWN & R. DEANE'
+4490            .BY $0D $0A $0A $0A
+4500            .BY 'COPYRIGHT 1982 SATURN SOFTWARE LIMITED'
+4510            .BY $0D $0A $0A $00
+4520 ;
+4530            .CT XRAY4

@@ -1,0 +1,316 @@
+0010 ;
+0020 ;***************************************
+0030 ;**                                   **
+0040 ;**  EXTENDED ENHANCEMENTS (XRAE)     **
+0050 ;**  FOR SYNERTEK ASM/TED 1.0         **
+0060 ;**                                   **
+0070 ;**      COPYRIGHT (C) 1982           **
+0080 ;**     SATURN SOFTWARE LIMITED       **
+0090 ;**                                   **
+0100 ;**       DISK FILE XRAY4             **
+0110 ;**       FEBRUARY 17, 1982           **
+0120 ;**                                   **
+0130 ;***************************************
+0140 ;
+0150 ; ^C.CHK is entered whenever a BRK instruction occurs.
+0160 ; If the break was due to a CTRL-C in RAE we exit to
+0170 ; SUPERMON, otherwise it must have come from FODS, so
+0180 ; we stay in RAE.
+0190
+0200 ^C.CHK     TSX
+0210            LDA $103,X    ;GET PC,HIGH
+0220            CMP #$B0      ;BRK FROM RAE?
+0230            BNE ^C.CHK1   ;NO, SO STAY IN RAE
+0240            JMP CTROLS+4  ;EXIT TO MONITOR
+0250            IFE FODS
+0260 ^C.CHK1    JMP CTROLS+$0A
+0270            ***
+0280            IFE FODS-1
+0290 ^C.CHK1    JMP EN4
+0300            ***
+0310 ;
+0320 ; SET DISK VECTORS, TAPE VERSION VECTORS THROUGH
+0330 ; HERE BUT DOES NOTHING.
+0340 ;
+0350            IFE FODS
+0360 DSK.SET    RTS
+0370            NOP
+0380            NOP
+0390            ***
+0400            IFE FODS-1
+0410 DSK.SET    JMP SET.EM
+0420            ***
+0430 ;
+0440 ; THIS IS THE COMMON .CT PATCH VECTOR
+0450 ;
+0460            IFE FODS
+0470 CON.DSK    JMP TAPE.DD
+0480            ***
+0490            IFE FODS-1
+0500 CON.DSK    JMP CON.DSK1
+0510            ***
+0520 ;
+0530 TAPE.DD    JSR TAPE1.ON  ;TURN TAPE BACK ON
+0540            LDA #0
+0550            STA FILE.NO
+0560            JMP TLOAD
+0570 ;
+0580 ; THIS ROUTINE SETS RAE'S ENter LOad and DCommand VECTORS
+0590 ;
+0600            IFE FODS-1
+0610 ;
+0620 SET.EM     LDX #L,ENTER
+0630            LDA #H,ENTER
+0640            STX *DISC1
+0650            STA *DISC1+1
+0660 ;
+0670            LDX #L,LOAD
+0680            LDA #H,LOAD
+0690            STX *DISC2
+0700            STA *DISC2+1
+0710 ;
+0720            LDX #L,DISK.CMD
+0730            LDA #H,DISK.CMD
+0740            STX *DISCC.VEC
+0750            STA *DISCC.VEC+1
+0760 ;
+0770            JMP RST.DSK   ; RESET DRIVES
+0780 ;
+0790 ;
+0800 ; START OF DISK INTERFACE
+0810 ;
+0820 ; ENTER is the entry point on an ENTER command. All RAE
+0830 ; disk files are prefaced with an ":". An error code of
+0840 ; 30 means no filename was supplied.
+0850
+0860
+0870 ENTER      CPY #$50      ;IF Y=50 FILENAME IS MISSING
+0880            BNE EN1       ;Y POINTS AT FILENAME
+0890            LDX #$30      ;ERR 30=NO FILENAME
+0900            JMP (ERROR)   ;PRINT ERROR MESSAGE
+0910
+0920 EN1        LDX #0
+0930            STX *DISCO    ;RE-ENABLE TAPE OUTPUT
+0940
+0950 ; Build command string: ENT $s.adr$e.adr=:name
+0960 ; Put it in FODS buffer and let FODS do the work
+0970
+0980 EN2        LDA SAVE.D,X  ;GET NEXT CMD CHARACTER
+0990            BEQ EN3       ;ARE WE DONE?
+1000            STA TXBUF,X   ;MOVE TO FODS BUFFER
+1010            INX
+1020            BNE EN2
+1030 EN3        JSR DRIVE?    ;CHECK FOR DRIVE#
+1040            JSR RAE.STR   ;TELL FODS WHERE FILE STARTS
+1050            LDA #'$
+1060            STA TXBUF,X
+1070            INX
+1080            JSR RAE.END   ;TELL FODS WHERE FILE ENDS
+1090            JSR NAM.CMD   ;GO PUT NAME IN AND DO CMD
+1100
+1110 EN4        JSR RST.DSK
+1120            JSR RAE.I/O
+1130            JMP RAE.HOT   ;AND GO BACK TO RAE
+1140
+1150
+1160 ; LOAD is the entry point on a LOAD command. The file
+1170 ; specified is down-loaded into the current text file.
+1180 ; If the file exceeds the current text file boundary an
+1190 ; error 31 results. The entire file has been brought
+1200 ; in, but the upper limit should be set to accommodate
+1210 ; the whole file before preceding. If the filename is
+1220 ; preceded with a "+" the file will be appended to the
+1230 ; current file. If no filename is specified, an error
+1240 ; 30 results.
+1250
+1260 LOAD       CPY #$50
+1270            BNE LO1       ;Y POINTS AT FILENAME
+1280            LDX #$30      ;ERR 30=NO FILENAME
+1290            JMP (ERROR)   ;PRINT ERROR MESSAGE
+1300
+1310 LO1        JSR DSK.LOD   ;BRING IN FILE
+1320
+1330            CMP TXEN+1    ;TEST FOR
+1340            BCC EN4       ;TEXT FILE
+1350            BNE LO6       ;OVERFLOW
+1360            LDA TXEN      ;HIGH BYTES EQUAL,
+1370            CMP *TPRES    ;SO MUST TEST
+1380            BCS EN4       ;LOW BYTES
+1390
+1400 LO6        JSR RST.DSK
+1410            JSR RAE.I/O
+1420            LDX #$31      ;ERR 31=OVERFLOW OF THE
+1430            JMP (ERROR)   ;TEXT FILE ON DISK LOAD
+1440
+1450
+1460 ; Build command string: LOD $s.adr=:name
+1470 ; Put it in FODS buffer and let FODS do the work
+1480
+1490 DSK.LOD    LDA LOD,X     ;GET NEXT CMD CHARACTER
+1500            BEQ LO3       ;ARE WE DONE?
+1510            STA TXBUF,X   ;MOVE TO FODS BUFFER
+1520            INX
+1530            BNE DSK.LOD
+1540 LO3        JSR DRIVE?    ;CHECK FOR DRIVE#
+1550            LDA CRT,Y     ;GET 1ST CHARACTER IN NAME STRING
+1560            CMP #'+       ;IS IT TO BE APPENDED?
+1570            BNE LO4       ;IF NOT, SKIP
+1580            INY           ;BYPASS THE "+"
+1590            JSR RAE.END   ;TELL FODS WHERE ATTACH POINT IS
+1600            BNE LO5
+1610 LO4        JSR RAE.STR   ;TELL FODS WHERE TO BEGIN FILE
+1620 LO5        JSR NAM.CMD   ;GO PUT IN NAME AND DO CMD
+1630
+1640 ; Set EOT pointer and test for overflow
+1650
+1660            LDA #0
+1670            LDY #2
+1680            STA (EOT),Y   ;FLAG EOT FOR RAE
+1690            LDA *EOT      ;TELL RAE
+1700            STA *TPRES    ;WHERE THE
+1710            LDA *EOT+1    ;END OF THE
+1720            STA *TPRES+1  ;FILE IS
+1730            RTS
+1740
+1750
+1760 ; DISK.CMD is the entry point on a DC command. If no
+1770 ; command string is supplied an error 32 results.
+1780
+1790 DISK.CMD   CPY #$50
+1800            BNE DC1       ;Y POINTS AT COMMAND STRING
+1810            LDX #$32      ;ERR 32=NO COMMAND STRING
+1820            JMP (ERROR)   ;PRINT ERROR MESSAGE
+1830
+1840 DC1        LDX #0
+1850 DC2        LDA CRT,Y     ;GET NEXT CMD CHARACTER
+1860            STA TXBUF,X   ;PUT IT IN FODS BUFFER
+1870            INX
+1880            INY
+1890            CMP #$20      ;IS IT A BLANK?
+1900            BNE DC2       ;NO, KEEP GOING
+1910            LDA CRT,Y     ;GET CHARACTER AFTER SPACE
+1920            CMP #$20      ;ANOTHER ONE?
+1930            BNE DC2       ;NOPE, STILL MORE
+1940            LDA #$D       ;PUT IN THE <CR>
+1950            STA TXBUF-1,X
+1960            JSR MON.I/O
+1970            JSR CMDINT    ;LET FODS DEAL WITH IT
+1980 DC3        JMP EN4       ;GO FINISH UP
+1990
+2000
+2010 CON.DSK1   JSR TAPE1.OFF
+2020            LDA CON.TAPE
+2030            CMP #$F
+2040            BNE TAPE.D    ;REALLY A TAPE CALL
+2050
+2060            LDA TSTART+1
+2070            CMP #1
+2080            BNE CT.OUT    ;IGNORE 2ND CALL
+2090            JSR SAVER
+2100            LDY #$F
+2110 NAM.CHK    LDA CRT,Y
+2120            CMP #';
+2130            BEQ TAPE.D    ;LINE COMMENT - IGNORE IT
+2140            CMP #$20
+2150            BNE NAM.FND   ;WE FOUND A FILE NAME
+2160            INY
+2170            CPY #$50
+2180            BNE NAM.CHK
+2190 TAPE.D     JMP TAPE.DD
+2200
+2210
+2220 NAM.FND    JSR DSK.LOD
+2230            JSR RAE.I/O
+2240 CT.OUT     JSR RST.DSK
+2250            CLC
+2260            JMP TAPE.FIN
+2270
+2280
+2290
+2300 ; RESET DRIVES OFF AND DEFAULT TO DRIVE 2
+2310
+2320 RST.DSK    LDA #$20      ;DRIVES OFF CODE
+2330            JSR DSKRW     ;GO TURN 'EM OFF
+2340            JSR SET2      ;DEFAULT IS DRIVE 2
+2350            RTS
+2360
+2370
+2380 ; CONVERT A TO 2 HEX DIGITS & PUT 'EM IN TXBUF
+2390
+2400 HEX.ASC    PHA
+2410            LSR A
+2420            LSR A
+2430            LSR A
+2440            LSR A
+2450            JSR NIBASC
+2460            STA TXBUF,X
+2470            INX
+2480            PLA
+2490            JSR NIBASC
+2500            STA TXBUF,X
+2510            INX
+2520            RTS
+2530
+2540
+2550 ; PUT NAME IN FODS BUFFER & PASS COMMAND TO FODS
+2560
+2570 NAM.CMD    LDA #'=
+2580            STA TXBUF,X
+2590            INX
+2600            LDA #':       ;ALL RAE FILES BEGIN WITH ":"
+2610            STA TXBUF,X
+2620 MOV.NAM    LDA CRT,Y     ;MOVE FILENAME INTO FODS BUFFER
+2630            INX
+2640            INY
+2650            STA TXBUF,X
+2660            CMP #$20
+2670            BNE MOV.NAM
+2680            LDA #$D
+2690            STA TXBUF,X   ;PUT IN A <CR>
+2700            JSR MON.I/O
+2710            JMP CMDINT    ;AND LET FODS FIGURE IT OUT
+2720
+2730
+2740 ; TELL FODS WHERE RAE TEXT AREA BEGINS
+2750
+2760 RAE.STR    LDA TXST+1    ;CONVERT RAE
+2770            JSR HEX.ASC   ;START ADDRESS
+2780            LDA TXST      ;TO ASCII
+2790            JSR HEX.ASC   ;AND PUT IN FODS BUFFER
+2800            RTS
+2810
+2820
+2830 ; TELL FODS WHERE RAE TEXT AREA ENDS
+2840
+2850 RAE.END    LDA *TPRES+1  ;CONVERT RAE
+2860            JSR HEX.ASC   ;END ADDRESS
+2870            LDA *TPRES    ;TO ASCII
+2880            JSR HEX.ASC   ;AND PUT IN FODS BUFFER
+2890            RTS
+2900 ;
+2910 SAVE.D     .BY 'ENT $' $00
+2920 LOD        .BY 'LOD $' $00
+2930 ;
+2940 DRIVE?     LDA CRT,Y     ;DRIVE# ?
+2950            CMP #$31      ; 1 ?
+2960            BEQ DRIV      ;YES
+2970            CMP #$32      ; 2 ?
+2980            BEQ DRIV      ;YES
+2990 NODRIV     RTS
+3000 DRIV       LDA CRT+1,Y   ;FOLLOWED BY A
+3010            CMP #$20      ;SPACE ?
+3020            BNE NODRIV    ;NO-NOT DRIVE#
+3030            DEX
+3040            LDA CRT,Y
+3050            STA TXBUF,X   ;ADD NUMBER
+3060            INX
+3070            LDA #'/       ;AND '/'
+3080            STA TXBUF,X
+3090            INX
+3100            LDA #'$       ;PLUS '$'
+3110            STA TXBUF,X
+3120            INX
+3130            JMP NXT.FLD   ;SKIP TO NAME
+3140            ***
+3150 ;
+3160 END.PGM    .EN
