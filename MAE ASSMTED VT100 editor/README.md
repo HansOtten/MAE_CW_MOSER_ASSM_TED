@@ -2,6 +2,10 @@
 
 CW Moser's MAE ASSM/TED assembler for the KIM-1 with the full screen editor KIMEDIT (VT100, 80 x 24), in one program.
 
+[![Watch the video](https://img.youtube.com/vi/2j31Yd3E4R8/hqdefault.jpg)](https://youtu.be/2j31Yd3E4R8)  
+Click on the image above to watch a demo on youtube. 
+
+
 | File | |
 |---|---|
 | `MAEEDIT.ASM` | source for PTASM |
