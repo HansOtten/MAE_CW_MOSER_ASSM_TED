@@ -1,0 +1,1131 @@
+0001   0000             ;
+0002   0000             ; X-RAY 2.0 for the CW Moser ASSM/TED on the KIM-1
+0003   0000             ;
+0004   0000             ; X-RAY for the SYM-1 with RAE, by Ralph Deane and Jack Brown, Saturn Software 1982
+0005   0000             ; KIM-1 version made from the listing of the SYM-1 version, December 2026
+0006   0000             ;
+0007   0000             ; Load the assembler ($2000-$4162) and X-RAY, and start X-RAY at NEW.COLD ($4180)
+0008   0000             ; X-RAY changes the assembler in memory: the prompt, the input routine and the
+0009   0000             ; default memory areas. After that $2000 and $2003 also start with X-RAY
+0010   0000             ;
+0011   0000             ; Set FIXED to 1 for the assembler with the fixes, 0 for the original assembler
+0012   0000             ; With the wrong value X-RAY goes back to the KIM monitor at once
+0013   0000             ;
+0014   0000             ; Build
+0015   0000             ;   ptasm -65 -b xray_kim.asm xray_kim.bin
+0016   0000             ;
+0017   0000             ; Differences with the SYM-1 version, marked with KIM in the source
+0018   0000             ;   all characters go through KIMIN and KIMOUT, KIMIN suppresses the hardware echo
+0019   0000             ;     with bit 0 of SBD, the method of Hans Otten
+0020   0000             ;   variables from $B0-$B5 and $FA-$FF to $A0-$AB: $B0-$B7 are the disk vectors and
+0021   0000             ;     the variables of the fast cassette routines, the KIM monitor uses $FA-$FF
+0022   0000             ;   ^S goes to the KIM monitor, G returns.  ^Y jumps to $0000, as in the assembler
+0023   0000             ;   no TA and SA commands, no HDE disk commands, no .CT patch
+0024   0000             ;   no printer driver, put yours at KIMPRT
+0025   0000             ;
+0026   0000             FIXED       .EQU    1           ;1 = ASSEMBLER WITH FIXES, 0 = ORIGINAL
+0027   0000             SHIFT       .EQU    FIXED*2     ;THE FIXES MOVE $222A-$2604 UP 2 BYTES
+0028   0000             ;
+0029   0000             TOPMEM      .EQU    $6000       ;HIGH MEMORY
+0030   0000             ORIGIN      .EQU    $4180       ;START OF PROGRAM, BEHIND THE ASSEMBLER
+0031   0000             STEXT       .EQU    END.PGM     ;START OF TEXT FILE
+0032   0000             ETEXT       .EQU    TOPMEM-$0C04 ;END OF TEXT FILE
+0033   0000             SLABEL      .EQU    TOPMEM-$0C00 ;START LABELS
+0034   0000             ELABEL      .EQU    TOPMEM-$0104 ;END OF LABELS
+0035   0000             BUFFER      .EQU    TOPMEM-$0100 ;RELOCATING BUFFER
+0036   0000             ;
+0037   4180                         .ORG    ORIGIN
+0038   4180             ;
+0039   4180             ; PAGE ZERO DEFINITIONS
+0040   4180             ;
+0041   4180             CTROLYVEC   .EQU    $0000       ;USER CONTROL Y VECTOR
+0042   4180             ;
+0043   4180             KCHAR       .EQU    $009D       ;KIM: CHARACTER, IN KIMIN AND KIMOUT
+0044   4180             UPDFLG      .EQU    $009E       ;UPDATE LINE FLAG
+0045   4180             YMAX        .EQU    $009F       ;LINE LENGTH REACHED
+0046   4180             SCRATCH     .EQU    $00A0
+0047   4180             LEN         .EQU    $00A1       ;PROTECTED POINTER
+0048   4180             APP         .EQU    $00A2       ;APPEND FLAG
+0049   4180             DIREC       .EQU    $00A3       ;DIRECTION OF SCROLL
+0050   4180             EXFLG       .EQU    $00A4       ;EXECUTE FILE FLAG
+0051   4180             NUMFLG      .EQU    $00A5       ;SKIP LINE# FLAG
+0052   4180             EXPTR       .EQU    $00A6       ;POINTER IN THE EXECUTE FILE
+0053   4180             CURNT       .EQU    $00A8       ;CURRENT LABEL POINTER
+0054   4180             NXT.PTR     .EQU    $00AA       ;NEXT LABEL POINTER
+0055   4180             ;
+0056   4180             SAVEYY      .EQU    $00C7       ;Y STORAGE AREA
+0057   4180             PUREC       .EQU    $00C8       ;INPUT BUFFER LOCATION
+0058   4180             PROC_ADDRS  .EQU    $00D1       ;NUMBER STORAGE FROM ASSM/TED
+0059   4180             TPRES       .EQU    $00D3       ;PRESENT END OF TEXT
+0060   4180             SCRATO      .EQU    $00DD       ;TEMPORARY STORAGE
+0061   4180             ;
+0062   4180             ;KIM-1
+0063   4180             ;
+0064   4180             SBD         .EQU    $1742       ;TTY OUT IS BIT 0, 0 SUPPRESSES THE ECHO
+0065   4180             KIMGETCH    .EQU    $1E5A       ;READ A CHARACTER, HARDWARE ECHO
+0066   4180             KIMOUTCH    .EQU    $1EA0       ;PRINT A CHARACTER
+0067   4180             KIMSTART    .EQU    $1C4F       ;KIM MONITOR
+0068   4180             ;
+0069   4180             ;ASSM/TED PAGE ONE VARIABLES
+0070   4180             ;
+0071   4180             TXST        .EQU    $0100       ;START OF TEXT FILE
+0072   4180             STST        .EQU    $0104       ;LABEL FILE ADDRESS
+0073   4180             FIRST       .EQU    $0108       ;FIRST LINE#
+0074   4180             LAST        .EQU    $010A       ;SECOND LINE#
+0075   4180             INCBY       .EQU    $010C       ;INCREMENT FOR AUTO
+0076   4180             HEX_DEC     .EQU    $0111       ;HEX/DECIMAL FLAG
+0077   4180             AUTO        .EQU    $0115       ;AUTO LINE PROMPT FLAG
+0078   4180             ADDPAD      .EQU    $011A       ;NUMBER OF CHARACTERS
+0079   4180             PRINT_CTL   .EQU    $011F       ;HARD COPY FLAG
+0080   4180             LINE_CNT    .EQU    $0120       ;CURRENT LINE COUNT
+0081   4180             PAGE_NUM    .EQU    $0121       ;CURRENT PAGE NUMBER
+0082   4180             CRT         .EQU    $0135       ;CRT BUFFER
+0083   4180             ;
+0084   4180             ;ASSM/TED ENTRY POINTS AND SUBROUTINES. NAME IN ITS SOURCE BEHIND THE ADDRESS
+0085   4180             ;
+0086   4180             ASM.COLD    .EQU    $2010       ;COLDSTART    COLD ENTRY
+0087   4180             RAE.HOT     .EQU    $205C       ;MONLOOP      WARM WITHOUT MESSAGE
+0088   4180             BREAK       .EQU    $20A4       ;BREAK        TO KIM MONITOR, G CONTINUES
+0089   4180             RAE.WARM    .EQU    $20AC       ;WARMSTRT     WARM ENTRY POINT
+0090   4180             SET.F2      .EQU    $2212       ;FINDLNGE     FIND ADDRESS OF LINE
+0091   4180             ASC.SP_DEC  .EQU    $22E4+SHIFT ;GETDECPARM   GET LINE #
+0092   4180             ERROO       .EQU    $244C+SHIFT ;ERR.0+1      ERROR ROUTINE
+0093   4180             NXT.FLD     .EQU    $250D+SHIFT ;NXTWORD      SKIP TO NEXT FIELD
+0094   4180             PAS.SPCS    .EQU    $2510+SHIFT ;NXTLETTER    SKIP SPACES
+0095   4180             PROMPT      .EQU    $25AD+SHIFT ;PROMPT       IN INLINE, READ A LINE
+0096   4180             PR.LAB.S    .EQU    $3260       ;OPERTST      GET NUMBER VALUE
+0097   4180             CRLF        .EQU    $33EA       ;OUTCR        CR LF
+0098   4180             OUT.BYT     .EQU    $3402       ;OUTBYTE      OUTPUT A AS HEX BYTE
+0099   4180             DEFAULTS    .EQU    $362C       ;DEFAULTS     DEFAULT MEMORY AREAS
+0100   4180             TOG1        .EQU    $3C73       ;TSTDC4+15    TOGGLE MOTOR 1
+0101   4180             TOGO        .EQU    $3C7E       ;TD0TGGL      TOGGLE MOTOR 0
+0102   4180             INCHAR      .EQU    $3C89       ;INCHAR       READ CHARACTER
+0103   4180             ;
+0104   4180             ;CONTROL CHARACTERS
+0105   4180             ;
+0106   4180             BKSL        .EQU    $5C         ;BACK SLASH FOR TTYOUT
+0107   4180             BEL         .EQU    $07         ;BELL CHARACTER
+0108   4180             BS          .EQU    $08         ;BACKSPACE
+0109   4180             SPC         .EQU    $20         ;SPACE CHARACTER
+0110   4180             ;
+0111   4180             ;
+0112   4180             ;START OF SUPER TERMINAL CONTROL PATCH
+0113   4180             ;
+0114   4180             ;NOTE NEW STARTUP VECTORS
+0115   4180             ;
+0116   4180 4C 96 41    NEW.COLD    JMP     COLD        ;NEW STARTUP ROUTINE
+0117   4183 4C B5 41    NEW.WARM    JMP     WARM        ;NEW WARMUP ROUTINE
+0118   4186 4C 5C 20    NEW.HOT     JMP     RAE.HOT     ;NO MESSAGE RETURN
+0119   4189 4C F6 41    INTCHR      JMP     KIMIN       ;INPUT CHARACTER
+0120   418C 4C 17 42    TOUT        JMP     KIMOUT      ;OUTPUT CHARACTER
+0121   418F 4C 2A 42    TTYOUT      JMP     KIMPRT      ;HARDCOPY OUTPUT
+0122   4192 4C 25 42    BEEP        JMP     KIMBEEP     ;BEEPER ROUTINE
+0123   4195             ;
+0124   4195 01          KTMFLG      .BYTE   $01         ;1=TERMINAL WITH BACKSPACE 0=DUMB
+0125   4196             ;
+0126   4196             ;NEW COLD START
+0127   4196             ;
+0128   4196 A2 FF       COLD        LDX     #$FF        ;INITIALIZE STACK
+0129   4198 9A                      TXS
+0130   4199 20 BE 41                JSR     SETUP
+0131   419C A2 09                   LDX     #$09        ;KIM: NEW DEFAULT VALUES
+0132   419E BD EC 41    D.PARM1     LDA     D.TAB,X
+0133   41A1 9D 2C 36                STA     DEFAULTS,X  ;IN THE ASSEMBLER
+0134   41A4 CA                      DEX
+0135   41A5 10 F7                   BPL     D.PARM1
+0136   41A7 20 92 41                JSR     BEEP
+0137   41AA A0 00                   LDY     #$00
+0138   41AC 8C 1F 01                STY     PRINT_CTL   ;MESSUB LOOKS AT IT
+0139   41AF 20 CA 44                JSR     MESSUB
+0140   41B2 4C 10 20                JMP     ASM.COLD
+0141   41B5             ;
+0142   41B5             ;NEW WARM START
+0143   41B5             ;
+0144   41B5 A2 FF       WARM        LDX     #$FF
+0145   41B7 9A                      TXS
+0146   41B8 20 BE 41                JSR     SETUP
+0147   41BB 4C AC 20                JMP     RAE.WARM
+0148   41BE             ;
+0149   41BE             ;KIM: CHANGE THE ASSEMBLER, IN PLACE OF THE SYM-1 VECTORS
+0150   41BE             ;
+0151   41BE AD AF 25    SETUP       LDA     PROMPT      ;RIGHT ASSEMBLER VERSION?
+0152   41C1 C9 A9                   CMP     #$A9        ;LDA #, NOT CHANGED YET
+0153   41C3 F0 07                   BEQ     SETUP1
+0154   41C5 C9 4C                   CMP     #$4C        ;JMP, CHANGED BEFORE
+0155   41C7 F0 03                   BEQ     SETUP1
+0156   41C9 4C 4F 1C                JMP     KIMSTART    ;NO, SEE FIXED
+0157   41CC A9 4C       SETUP1      LDA     #$4C        ;JMP PRMT.OT AT THE PROMPT
+0158   41CE 8D AF 25                STA     PROMPT
+0159   41D1 A9 47                   LDA     #PRMT.OT&$FF
+0160   41D3 8D B0 25                STA     PROMPT+1
+0161   41D6 A9 42                   LDA     #PRMT.OT/256
+0162   41D8 8D B1 25                STA     PROMPT+2
+0163   41DB A9 2D                   LDA     #ASMIN&$FF  ;JSR ASMIN IN INCHAR
+0164   41DD 8D 8A 3C                STA     INCHAR+1
+0165   41E0 A9 42                   LDA     #ASMIN/256
+0166   41E2 8D 8B 3C                STA     INCHAR+2
+0167   41E5 A9 00                   LDA     #$00        ;CLEAR FLAGS
+0168   41E7 85 A2                   STA     APP         ;NOT SCROLLING
+0169   41E9 85 A4                   STA     EXFLG       ;NOT EXECUTE FILE
+0170   41EB 60                      RTS
+0171   41EC             ;
+0172   41EC             ;SET THE FOLLOWING TO YOUR OWN VALUES
+0173   41EC             ;
+0174   41EC 3D 48       D.TAB       .WORD   STEXT       ;START OF TEXT
+0175   41EE FC 53                   .WORD   ETEXT       ;END OF TEXT
+0176   41F0 00 54                   .WORD   SLABEL      ;START OF SYMBOLS
+0177   41F2 FC 5E                   .WORD   ELABEL      ;END OF SYMBOLS
+0178   41F4 00 5F                   .WORD   BUFFER      ;BUFFER
+0179   41F6             ;
+0180   41F6             ;
+0181   41F6             ;KIM: READ A CHARACTER WITHOUT ECHO
+0182   41F6             ;BIT 0 OF SBD IS 0 WHILE THE CHARACTER IS READ. KEEPS X AND Y, V = 0
+0183   41F6             ;
+0184   41F6 98          KIMIN       TYA                 ;SAVE Y AND X
+0185   41F7 48                      PHA
+0186   41F8 8A                      TXA
+0187   41F9 48                      PHA
+0188   41FA AD 42 17                LDA     SBD         ;ECHO OFF
+0189   41FD 29 FE                   AND     #$FE
+0190   41FF 8D 42 17                STA     SBD
+0191   4202 20 5A 1E                JSR     KIMGETCH
+0192   4205 85 9D                   STA     KCHAR
+0193   4207 AD 42 17                LDA     SBD         ;ECHO ON
+0194   420A 09 01                   ORA     #$01
+0195   420C 8D 42 17                STA     SBD
+0196   420F 68          KIMRET      PLA                 ;RESTORE X AND Y
+0197   4210 AA                      TAX
+0198   4211 68                      PLA
+0199   4212 A8                      TAY
+0200   4213 A5 9D                   LDA     KCHAR
+0201   4215 B8                      CLV                 ;BVC IS USED AS BRANCH ALWAYS
+0202   4216 60                      RTS
+0203   4217             ;
+0204   4217             ;KIM: PRINT A. KEEPS A, X AND Y, V = 0
+0205   4217             ;
+0206   4217 85 9D       KIMOUT      STA     KCHAR
+0207   4219 98                      TYA
+0208   421A 48                      PHA
+0209   421B 8A                      TXA
+0210   421C 48                      PHA
+0211   421D A5 9D                   LDA     KCHAR
+0212   421F 20 A0 1E                JSR     KIMOUTCH
+0213   4222 4C 0F 42                JMP     KIMRET
+0214   4225             ;
+0215   4225             ;KIM: BELL. A IS NOT 0 AFTERWARDS, DO.BS NEEDS THAT
+0216   4225             ;
+0217   4225 A9 07       KIMBEEP     LDA     #BEL
+0218   4227 4C 17 42                JMP     KIMOUT
+0219   422A             ;
+0220   422A             ;KIM: ROOM FOR YOUR PRINTER ROUTINE, MUST KEEP A, X AND Y
+0221   422A             ;
+0222   422A 60          KIMPRT      RTS
+0223   422B EA                      NOP
+0224   422C EA                      NOP
+0225   422D             ;
+0226   422D             ;KIM: INPUT OF THE ASSEMBLER ITSELF, CALLED BY INCHAR. ECHO AS BEFORE
+0227   422D             ;
+0228   422D A5 A4       ASMIN       LDA     EXFLG       ;FROM A FILE?
+0229   422F D0 03                   BNE     ASMIN1
+0230   4231 4C 5A 1E                JMP     KIMGETCH
+0231   4234 20 AF 46    ASMIN1      JSR     EXECT
+0232   4237 4C 17 42                JMP     KIMOUT
+0233   423A             ;
+0234   423A             ;INPUT FROM KEYBOARD
+0235   423A             ;
+0236   423A A5 A4       GETCH       LDA     EXFLG       ;TEST EXECUTE FILE FLAG
+0237   423C F0 03                   BEQ     GETCH1      ;NOT FROM FILE
+0238   423E 4C AF 46                JMP     EXECT       ;GET CHAR FROM FILE
+0239   4241 20 89 41    GETCH1      JSR     INTCHR      ;FROM KEYBOARD
+0240   4244 29 7F                   AND     #$7F
+0241   4246 60                      RTS
+0242   4247             ;
+0243   4247             ;KIM: PROMPT OF THE ASSEMBLER COMES HERE
+0244   4247             ;
+0245   4247 AD 15 01    PRMT.OT     LDA     AUTO        ;AUTO LINE PROMPTS?
+0246   424A D0 07                   BNE     PRMT.OUT
+0247   424C A5 A2                   LDA     APP         ;CHECK IF SCROLLING
+0248   424E F0 03                   BEQ     PRMT.OUT    ;HERE IF NOT
+0249   4250 4C 1E 46                JMP     PART2       ;OUTPUT NEXT LINE
+0250   4253 A9 3E       PRMT.OUT    LDA     #'>'        ;RESEND THE PROMPT
+0251   4255 20 8C 41                JSR     TOUT
+0252   4258 4C 66 42                JMP     FILBUF
+0253   425B             ;
+0254   425B             ;THIS ROUTINE REQUIRED SO THAT PATCHING ROUTINE DOES
+0255   425B             ;DOES NOT EAT ITSELF AS WILL HAPPEN IF WE TRY TO USE
+0256   425B             ;THE ASSEMBLER'S OUTPUT.
+0257   425B             ;
+0258   425B AE 1F 01    ECHAR.VEC   LDX     PRINT_CTL   ;HARD COPY SET?
+0259   425E F0 03                   BEQ     ECHAR.VEC1  ;BRANCH IF NOT
+0260   4260 20 8F 41                JSR     TTYOUT
+0261   4263 4C 8C 41    ECHAR.VEC1  JMP     TOUT
+0262   4266             ;
+0263   4266             ;***************************************
+0264   4266             ;**                                   **
+0265   4266             ;**  EXTENDED ENHANCEMENTS (XRAE)     **
+0266   4266             ;**  FOR SYNERTEK ASM/TED 1.0         **
+0267   4266             ;**                                   **
+0268   4266             ;**      COPYRIGHT (C) 1982           **
+0269   4266             ;**     SATURN SOFTWARE LIMITED       **
+0270   4266             ;**                                   **
+0271   4266             ;**       DISK FILE XRAY2             **
+0272   4266             ;**       FEBRUARY 17, 1982           **
+0273   4266             ;**                                   **
+0274   4266             ;***************************************
+0275   4266             ;
+0276   4266             ;THIS IS THE ACTUAL START OF THE NEW FILL BUFFER ROUTINE
+0277   4266             ;IT IS ESSENTIALLY THE SAME AS THE ONE IN EXTENTED SYM
+0278   4266             ;BASIC AND THE ONE IN SYM-FORTH.
+0279   4266             ;
+0280   4266             
+0281   4266 20 BF 44    FILBUF      JSR     ZERBUF      ;CLEAR BUFFER
+0282   4269             
+0283   4269 A0 00       STBUFF      LDY     #$00        ;POINT TO START
+0284   426B 84 9F                   STY     YMAX
+0285   426D 84 A1                   STY     LEN
+0286   426F B8          NEXCHR      CLV                 ;BRANCH ALWAYS FLAG
+0287   4270             
+0288   4270 20 3A 42                JSR     GETCH
+0289   4273 C9 20                   CMP     #SPC        ;IF CONTROL CHAR
+0290   4275 90 03                   BCC     CTROLA      ;THEN PROCESS IT
+0291   4277 4C CF 43                JMP     CHAR.       ;ELSE PROCESS CHARACTER
+0292   427A             
+0293   427A C9 01       CTROLA      CMP     #$01        ;SKIP TO START
+0294   427C D0 24                   BNE     CTROLC      ;TRY FOR ^C
+0295   427E C4 A1                   CPY     LEN         ;IF ALREADY AT START
+0296   4280 D0 03                   BNE     BEEP11
+0297   4282 4C 25 43                JMP     BEEP1
+0298   4285 20 AD 44    BEEP11      JSR     CRLFP
+0299   4288 20 8D 42                JSR     KTA
+0300   428B 50 E2                   BVC     NEXCHR
+0301   428D AD 95 41    KTA         LDA     KTMFLG
+0302   4290 F0 09                   BEQ     DUMA
+0303   4292 88          CTROLA1     DEY                 ;BACK UP TO START
+0304   4293 20 A8 44                JSR     BCKSPC
+0305   4296 C4 A1                   CPY     LEN
+0306   4298 D0 F8                   BNE     CTROLA1
+0307   429A 60                      RTS
+0308   429B 20 EA 33    DUMA        JSR     CRLF
+0309   429E A4 A1                   LDY     LEN
+0310   42A0 B8                      CLV                 ;KIM: CRLF CHANGES V
+0311   42A1 60                      RTS
+0312   42A2             ;
+0313   42A2 C9 03       CTROLC      CMP     #$03        ;TURN OFF AUTO?
+0314   42A4 D0 0E                   BNE     CTROLH      ;TRY FOR BS
+0315   42A6 A2 00                   LDX     #$00        ;GET A ZERO
+0316   42A8 8E 0C 01                STX     INCBY
+0317   42AB 8E 0D 01                STX     INCBY+1
+0318   42AE 8E 15 01                STX     AUTO
+0319   42B1 4C 86 41                JMP     NEW.HOT
+0320   42B4             ;
+0321   42B4 C9 08       CTROLH      CMP     #BS         ;BACK SPACE?
+0322   42B6 D0 0D                   BNE     CTROLI      ;NO
+0323   42B8 AE 95 41                LDX     KTMFLG      ;IGNORE IF DUMB SET
+0324   42BB F0 B2                   BEQ     NEXCHR
+0325   42BD C4 A1                   CPY     LEN         ;YES- AT START ALREADY?
+0326   42BF D0 03                   BNE     CTROLH1     ;DO A BACK SPACE
+0327   42C1 4C 91 43                JMP     CTROLZ1
+0328   42C4 88          CTROLH1     DEY                 ;FALL THROUGH WITH BS
+0329   42C5             
+0330   42C5 C9 09       CTROLI      CMP     #$09        ;HORZ TAB?
+0331   42C7 D0 0A                   BNE     CTROLJ      ;TRY FOR LINE FEED
+0332   42C9 C0 50                   CPY     #$50        ;YES- AT END ALREADY?
+0333   42CB B0 B1                   BCS     CTROLA+4    ;YES
+0334   42CD B9 35 01                LDA     CRT,Y       ;NO- DUMP CHAR THEN
+0335   42D0 F0 AC                   BEQ     CTROLA+4    ;BUT NOT IF ITS A NULL
+0336   42D2 C8                      INY
+0337   42D3             ;
+0338   42D3 C9 0A       CTROLJ      CMP     #$0A        ;AUTO WITH STEP 1?
+0339   42D5 D0 0F                   BNE     CTRLU
+0340   42D7 A2 00                   LDX     #$00
+0341   42D9 8E 0D 01                STX     INCBY+1
+0342   42DC E8                      INX
+0343   42DD 8E 0C 01                STX     INCBY
+0344   42E0 8E 15 01                STX     AUTO
+0345   42E3 4C FE 42                JMP     CTRLM
+0346   42E6             ;
+0347   42E6 C9 15       CTRLU       CMP     #$15        ;CONTROL-U ?
+0348   42E8 D0 06                   BNE     CTRLD       ;NO
+0349   42EA A9 01                   LDA     #$01        ;SET DIRECTION TO UP
+0350   42EC 85 A3                   STA     DIREC
+0351   42EE D0 0E                   BNE     CTRLM       ;DO CRLF
+0352   42F0             ;
+0353   42F0 C9 04       CTRLD       CMP     #$04        ;CONTROL-D ?
+0354   42F2 D0 06                   BNE     CTROLM      ;NO
+0355   42F4 A9 00                   LDA     #$00        ;SET DIRECTION TO DOWN
+0356   42F6 85 A3                   STA     DIREC
+0357   42F8 F0 04                   BEQ     CTRLM
+0358   42FA             ;
+0359   42FA C9 0D       CTROLM      CMP     #$0D        ;RETURN?
+0360   42FC D0 2D                   BNE     CTROLP      ;NO
+0361   42FE C4 A1       CTRLM       CPY     LEN
+0362   4300 D0 0A                   BNE     CTRM        ;NO
+0363   4302 A5 A2                   LDA     APP         ;SCROLLING ?
+0364   4304 F0 06                   BEQ     CTRM        ;NO
+0365   4306 A9 A0                   LDA     #$A0        ;INSERT BLANK
+0366   4308 99 35 01                STA     CRT,Y
+0367   430B C8                      INY
+0368   430C 20 18 44    CTRM        JSR     EEOF
+0369   430F A9 20                   LDA     #SPC
+0370   4311 99 35 01                STA     CRT,Y
+0371   4314 C8                      INY
+0372   4315 8C 1A 01                STY     ADDPAD
+0373   4318 99 35 01    CTLM.L      STA     CRT,Y
+0374   431B C8                      INY
+0375   431C C0 55                   CPY     #$55
+0376   431E D0 F8                   BNE     CTLM.L
+0377   4320 A2 00                   LDX     #$00        ;SET R(X) TO ZERO
+0378   4322 4C D6 44                JMP     CMD.PR      ;PROCESS COMMANDS
+0379   4325             ;
+0380   4325 20 92 41    BEEP1       JSR     BEEP
+0381   4328 4C 6F 42    NEXCHR1     JMP     NEXCHR
+0382   432B             ;
+0383   432B C9 10       CTROLP      CMP     #$10        ;TOGGLE PRINTER ON?
+0384   432D D0 14                   BNE     CTROLS
+0385   432F A2 04                   LDX     #$04        ;START ON LINE 4
+0386   4331 AD 1F 01                LDA     PRINT_CTL   ;GET CURRENT STATE
+0387   4334 F0 05                   BEQ     CTROLP1
+0388   4336 A2 00                   LDX     #$00
+0389   4338 8E 21 01                STX     PAGE_NUM    ;ZERO PAGE COUNT
+0390   433B 8E 1F 01    CTROLP1     STX     PRINT_CTL   ;SET NEW STATE
+0391   433E 8E 20 01                STX     LINE_CNT    ;SET LINE COUNT
+0392   4341 50 E5                   BVC     NEXCHR1
+0393   4343             ;
+0394   4343 C9 13       CTROLS      CMP     #$13        ;MONITOR JUMP?
+0395   4345 D0 03                   BNE     CTROLT      ;NO
+0396   4347 4C A4 20                JMP     BREAK       ;KIM: G RETURNS
+0397   434A             
+0398   434A C9 14       CTROLT      CMP     #$14        ;TOGGLE CASSETTE?
+0399   434C D0 15                   BNE     CTROLX      ;NO
+0400   434E 20 3A 42                JSR     GETCH
+0401   4351 C9 30                   CMP     #$30        ;CASSETE 0?
+0402   4353 D0 05                   BNE     CTROLT1     ;NO-
+0403   4355 20 7E 3C                JSR     TOGO        ;YES- DO IT TO IT
+0404   4358 50 CE                   BVC     NEXCHR1
+0405   435A C9 31       CTROLT1     CMP     #$31        ;CASSETTE 1 THEN?
+0406   435C D0 C7                   BNE     BEEP1       ;NO BEEP THE OPERATOR
+0407   435E 20 73 3C                JSR     TOG1        ;YES DO
+0408   4361 50 C5                   BVC     NEXCHR1
+0409   4363 C9 18       CTROLX      CMP     #$18        ;CANCEL LINE?
+0410   4365 D0 1F                   BNE     CTROLY      ;NO
+0411   4367 A2 00                   LDX     #$00
+0412   4369 A5 A2                   LDA     APP
+0413   436B F0 07                   BEQ     CTROLXO
+0414   436D 86 A2                   STX     APP         ;CLEAR APPEND MODE
+0415   436F 86 A1                   STX     LEN
+0416   4371 4C FE 42                JMP     CTRLM
+0417   4374 86 A1       CTROLXO     STX     LEN
+0418   4376 C4 A1                   CPY     LEN
+0419   4378 F0 03                   BEQ     CTROLX1
+0420   437A 20 8D 42                JSR     KTA
+0421   437D 20 18 44    CTROLX1     JSR     EEOF
+0422   4380 20 AD 44                JSR     CRLFP       ;ECHO IF PRINTER ON
+0423   4383 4C 66 42                JMP     FILBUF
+0424   4386             ;
+0425   4386 C9 19       CTROLY      CMP     #$19        ;CONTROL Y?
+0426   4388 D0 03                   BNE     CTROLZ      ;NO
+0427   438A 4C 00 00                JMP     CTROLYVEC   ;KIM: AS IN THE ASSEMBLER
+0428   438D             ;
+0429   438D C9 1A       CTROLZ      CMP     #$1A        ;SKIP TO END?
+0430   438F D0 10                   BNE     ESCAPE      ;NO
+0431   4391 B9 35 01    CTROLZ1     LDA     CRT,Y       ;YES
+0432   4394 F0 06                   BEQ     CTROLZ2
+0433   4396 20 5B 42                JSR     ECHAR.VEC
+0434   4399 C8                      INY
+0435   439A 50 F5                   BVC     CTROLZ1
+0436   439C 20 18 44    CTROLZ2     JSR     EEOF
+0437   439F 50 1A                   BVC     NEXCHR2
+0438   43A1             
+0439   43A1 C9 1B       ESCAPE      CMP     #$1B        ;SKIP TO CHARACTER?
+0440   43A3 D0 19                   BNE     ECHO        ;NO
+0441   43A5 20 3A 42                JSR     GETCH
+0442   43A8 85 A0                   STA     SCRATCH
+0443   43AA B9 35 01    ESCAPE1     LDA     CRT,Y
+0444   43AD F0 ED                   BEQ     CTROLZ2
+0445   43AF 20 5B 42                JSR     ECHAR.VEC
+0446   43B2 C8                      INY
+0447   43B3 C5 A0                   CMP     SCRATCH
+0448   43B5 F0 04                   BEQ     NEXCHR2
+0449   43B7 C0 50                   CPY     #$50
+0450   43B9 90 EF                   BCC     ESCAPE1
+0451   43BB 4C 28 43    NEXCHR2     JMP     NEXCHR1
+0452   43BE             
+0453   43BE C9 08       ECHO        CMP     #BS         ;CNTRL-H ?
+0454   43C0 F0 08                   BEQ     ECHO1       ;ECHO IT
+0455   43C2 C9 02                   CMP     #$02        ;CNTRL-B ?
+0456   43C4 F0 25                   BEQ     ACCEPT1     ;BLANK LINE
+0457   43C6 C9 20                   CMP     #SPC        ;PRINTABLE ?
+0458   43C8 90 F1                   BCC     NEXCHR2     ;NO-IGNORE
+0459   43CA 20 5B 42    ECHO1       JSR     ECHAR.VEC
+0460   43CD 50 EC                   BVC     NEXCHR2
+0461   43CF             
+0462   43CF C9 5F       CHAR.       CMP     #$5F        ;DELETE?
+0463   43D1 F0 04                   BEQ     DELETE
+0464   43D3 C9 7F                   CMP     #$7F        ;DELETE?
+0465   43D5 D0 0F                   BNE     ACCEPT
+0466   43D7             
+0467   43D7 C4 A1       DELETE      CPY     LEN         ;ALREADY AT START?
+0468   43D9 F0 08                   BEQ     BEEP2
+0469   43DB 20 8C 44                JSR     DELCHR
+0470   43DE 20 70 44                JSR     MOVDWN
+0471   43E1 50 D8                   BVC     NEXCHR2
+0472   43E3 4C 25 43    BEEP2       JMP     BEEP1
+0473   43E6             
+0474   43E6 20 34 44    ACCEPT      JSR     INSERT
+0475   43E9 50 D0                   BVC     NEXCHR2
+0476   43EB             ;
+0477   43EB A9 A0       ACCEPT1     LDA     #$A0        ;INSERT BLANK
+0478   43ED 20 34 44                JSR     INSERT
+0479   43F0 4C FE 42                JMP     CTRLM       ;DO CRLF
+0480   43F3             ;
+0481   43F3             ;
+0482   43F3 AD 95 41    UPDATE      LDA     KTMFLG
+0483   43F6 F0 1B                   BEQ     UPDATE4
+0484   43F8 84 A0                   STY     SCRATCH
+0485   43FA B9 35 01    UPDATE1     LDA     CRT,Y
+0486   43FD D0 02                   BNE     UPDATE2
+0487   43FF A9 20                   LDA     #SPC
+0488   4401 20 8C 41    UPDATE2     JSR     TOUT
+0489   4404 C8                      INY
+0490   4405 C4 9F                   CPY     YMAX
+0491   4407 90 F1                   BCC     UPDATE1
+0492   4409 A9 08       UPDATE3     LDA     #BS
+0493   440B 20 8C 41                JSR     TOUT
+0494   440E 88                      DEY
+0495   440F C4 A0                   CPY     SCRATCH
+0496   4411 D0 F6                   BNE     UPDATE3
+0497   4413 A9 80       UPDATE4     LDA     #$80
+0498   4415 85 9E                   STA     UPDFLG
+0499   4417 60                      RTS
+0500   4418             ;
+0501   4418 AD 95 41    EEOF        LDA     KTMFLG
+0502   441B F0 16                   BEQ     EEOF3
+0503   441D 84 A0                   STY     SCRATCH
+0504   441F A9 20       EEOF1       LDA     #SPC
+0505   4421 20 8C 41                JSR     TOUT
+0506   4424 C8                      INY
+0507   4425 C4 9F                   CPY     YMAX        ;DON'T ERASE TOO MUCH!
+0508   4427 90 F6                   BCC     EEOF1
+0509   4429 A9 08       EEOF2       LDA     #BS
+0510   442B 20 8C 41                JSR     TOUT
+0511   442E 88                      DEY
+0512   442F C4 A0                   CPY     SCRATCH
+0513   4431 D0 F6                   BNE     EEOF2
+0514   4433             ;
+0515   4433 60          EEOF3       RTS
+0516   4434             
+0517   4434 48          INSERT      PHA                 ;SAVE CHARACTER
+0518   4435 98                      TYA                 ;SAVE Y TOO
+0519   4436 48                      PHA
+0520   4437 A2 01                   LDX     #$01        ;FIND BUFFER END
+0521   4439 B9 35 01    INSERT1     LDA     CRT,Y
+0522   443C F0 04                   BEQ     INSERT2
+0523   443E C8                      INY
+0524   443F E8                      INX
+0525   4440 50 F7                   BVC     INSERT1
+0526   4442             
+0527   4442 C4 9F       INSERT2     CPY     YMAX
+0528   4444 90 04                   BCC     INSERT20    ;UPDATE YMAX
+0529   4446 C8                      INY
+0530   4447 84 9F                   STY     YMAX        ;IF NECESSARY
+0531   4449 88                      DEY
+0532   444A C0 50       INSERT20    CPY     #$50        ;PASSED END?
+0533   444C 90 08                   BCC     INSERT3     ;NOPE
+0534   444E 68                      PLA                 ;YES- RESTORE AND BEEP
+0535   444F A8                      TAY
+0536   4450 68                      PLA
+0537   4451 20 92 41                JSR     BEEP
+0538   4454 50 16                   BVC     INSERT4
+0539   4456             
+0540   4456 B9 35 01    INSERT3     LDA     CRT,Y
+0541   4459 C8                      INY
+0542   445A 99 35 01                STA     CRT,Y
+0543   445D 88                      DEY
+0544   445E 88                      DEY
+0545   445F CA                      DEX
+0546   4460 D0 F4                   BNE     INSERT3
+0547   4462 68                      PLA
+0548   4463 A8                      TAY
+0549   4464 68                      PLA
+0550   4465 99 35 01                STA     CRT,Y
+0551   4468 20 5B 42                JSR     ECHAR.VEC
+0552   446B C8                      INY
+0553   446C 20 F3 43    INSERT4     JSR     UPDATE
+0554   446F 60                      RTS
+0555   4470             
+0556   4470 98          MOVDWN      TYA
+0557   4471 48                      PHA                 ;SAVE Y
+0558   4472 B9 35 01    MOVDWN1     LDA     CRT,Y
+0559   4475 F0 08                   BEQ     MOVDWN2
+0560   4477 88                      DEY
+0561   4478 99 35 01                STA     CRT,Y
+0562   447B C8                      INY
+0563   447C C8                      INY
+0564   447D 50 F3                   BVC     MOVDWN1
+0565   447F 88          MOVDWN2     DEY
+0566   4480 99 35 01                STA     CRT,Y
+0567   4483 68                      PLA                 ;RESTORE Y
+0568   4484 A8                      TAY
+0569   4485 88                      DEY
+0570   4486 20 F3 43                JSR     UPDATE
+0571   4489 C6 9F                   DEC     YMAX
+0572   448B 60                      RTS
+0573   448C             ;
+0574   448C AE 1F 01    DELCHR      LDX     PRINT_CTL   ;ECHO BACK SL
+0575   448F F0 05                   BEQ     DELCHR1
+0576   4491 A9 5C                   LDA     #BKSL
+0577   4493 20 8F 41                JSR     TTYOUT
+0578   4496 AE 95 41    DELCHR1     LDX     KTMFLG
+0579   4499 D0 05                   BNE     DELCR
+0580   449B A9 5C                   LDA     #BKSL
+0581   449D 4C 8C 41                JMP     TOUT
+0582   44A0 20 A8 44    DELCR       JSR     BCKSPC
+0583   44A3 A9 20                   LDA     #SPC
+0584   44A5 20 8C 41                JSR     TOUT
+0585   44A8 A9 08       BCKSPC      LDA     #BS
+0586   44AA 4C 8C 41                JMP     TOUT
+0587   44AD             ;
+0588   44AD             ;ECHO CRLF TO PRINTER IF PRINT_CTL IS SET
+0589   44AD             ;
+0590   44AD AE 1F 01    CRLFP       LDX     PRINT_CTL   ;IF PRINTER OFF
+0591   44B0 F0 0C                   BEQ     CRLFP1      ;THEN RETURN
+0592   44B2 48                      PHA                 ;SAVE R(A) ON STACK
+0593   44B3 A9 0D                   LDA     #$0D        ;ECHO CARRIAGE RETURN
+0594   44B5 20 8F 41                JSR     TTYOUT
+0595   44B8 A9 0A                   LDA     #$0A        ;ECHO LINE FEED
+0596   44BA 20 8F 41                JSR     TTYOUT
+0597   44BD 68                      PLA                 ;RESTORE R(A)
+0598   44BE 60          CRLFP1      RTS
+0599   44BF             ;
+0600   44BF             ;SUBROUTINE TO CLEAR INPUT BUFFER TO NULLS
+0601   44BF             ;
+0602   44BF A0 55       ZERBUF      LDY     #$55
+0603   44C1 A9 00                   LDA     #$00
+0604   44C3 99 35 01    ZERBUF1     STA     CRT,Y
+0605   44C6 88                      DEY
+0606   44C7 10 FA                   BPL     ZERBUF1
+0607   44C9 60                      RTS
+0608   44CA             ;
+0609   44CA B9 E1 47    MESSUB      LDA     TEXT,Y
+0610   44CD F0 06                   BEQ     MESSUB1
+0611   44CF 20 5B 42                JSR     ECHAR.VEC
+0612   44D2 C8                      INY
+0613   44D3 D0 F5                   BNE     MESSUB
+0614   44D5 60          MESSUB1     RTS
+0615   44D6             ;
+0616   44D6             ;***************************************
+0617   44D6             ;**                                   **
+0618   44D6             ;**  EXTENDED ENHANCEMENTS (XRAE)     **
+0619   44D6             ;**  FOR SYNERTEK ASM/TED 1.0         **
+0620   44D6             ;**                                   **
+0621   44D6             ;**      COPYRIGHT (C) 1982           **
+0622   44D6             ;**     SATURN SOFTWARE LIMITED       **
+0623   44D6             ;**                                   **
+0624   44D6             ;**          DISK FILE XRAY3          **
+0625   44D6             ;**          FEBRUARY 17,1982         **
+0626   44D6             ;**                                   **
+0627   44D6             ;***************************************
+0628   44D6             ;
+0629   44D6             ; THIS IS THE START OF THE NEW COMMAND PROCESSOR
+0630   44D6             ;
+0631   44D6 20 EA 33    CMD.PR      JSR     CRLF        ;DO CRLF
+0632   44D9 AD 15 01                LDA     AUTO        ;CHECK AUTO FLAG
+0633   44DC D0 37                   BNE     NOCM        ;INSERT IF SET
+0634   44DE A5 A2                   LDA     APP
+0635   44E0 F0 07                   BEQ     NXCO
+0636   44E2 A5 9E                   LDA     UPDFLG
+0637   44E4 D0 2F                   BNE     NOCM        ;INSERT IF SET
+0638   44E6 4C 47 42                JMP     PRMT.OT
+0639   44E9 A2 00       NXCO        LDX     #$00
+0640   44EB A0 00       NXC         LDY     #$00        ;START OF LINE
+0641   44ED 20 12 25                JSR     PAS.SPCS    ;SKIP SPACES
+0642   44F0 C0 50                   CPY     #$50        ;LINE EMPTY ?
+0643   44F2 B0 21                   BCS     NOCM        ;YES
+0644   44F4 BD 2A 45                LDA     CMD,X       ;TEST AGAINST
+0645   44F7 F0 1C                   BEQ     NOCM        ;COMMAND TABLE
+0646   44F9 D9 35 01                CMP     CRT,Y
+0647   44FC F0 07                   BEQ     NXTLT
+0648   44FE 09 20                   ORA     #$20
+0649   4500 D9 35 01                CMP     CRT,Y
+0650   4503 D0 0A                   BNE     NXT.D
+0651   4505 B9 36 01    NXTLT       LDA     CRT+1,Y
+0652   4508 29 DF                   AND     #$DF
+0653   450A DD 2B 45                CMP     CMD+1,X
+0654   450D F0 09                   BEQ     FOUD
+0655   450F E8          NXT.D       INX                 ;NEXT COMMAND
+0656   4510 E8                      INX
+0657   4511 E8                      INX
+0658   4512 E8                      INX
+0659   4513 D0 D6                   BNE     NXC
+0660   4515 A2 00       NOCM        LDX     #$00        ;CAN'T FIND
+0661   4517 60                      RTS                 ;LET ASSM/TED PROCESS
+0662   4518 BD 2C 45    FOUD        LDA     CMD+2,X     ;GET ROUTINE ADDRESS
+0663   451B 8D DD 00                .BYTE   $8D,SCRATO,$00 ;STA SCRATO, ABSOLUTE
+0664   451E BD 2D 45                LDA     CMD+3,X
+0665   4521 8D DE 00                .BYTE   $8D,SCRATO+1,$00 ;STA SCRATO+1, ABSOLUTE
+0666   4524 20 0F 25                JSR     NXT.FLD     ;SKIP TO NEXT FIELD
+0667   4527 6C DD 00                JMP     (SCRATO)    ;EXECUTE COMMAND
+0668   452A             ;
+0669   452A             ;COMMAND TABLE
+0670   452A             ;
+0671   452A 45 44       CMD         .TEXT   "ED"        ;EDIT
+0672   452C 60 45                   .WORD   EDIT
+0673   452E 41 44                   .TEXT   "AD"        ;ADDRESS
+0674   4530 E2 45                   .WORD   ADR
+0675   4532 41 50                   .TEXT   "AP"        ;APPEND
+0676   4534 03 46                   .WORD   APPEND
+0677   4536 45 58                   .TEXT   "EX"        ;EXECUTE
+0678   4538 9B 46                   .WORD   EXEC
+0679   453A 46 4C                   .TEXT   "FL"        ;FILE
+0680   453C 08 47                   .WORD   FILE
+0681   453E 53 4F                   .TEXT   "SO"        ;HYPERSORT
+0682   4540 3D 47                   .WORD   SORT
+0683   4542 52 45                   .TEXT   "RE"        ;RESTORE FILE
+0684   4544 F2 46                   .WORD   RESTORE
+0685   4546             ;
+0686   4546             ; LEAVE ROOM FOR FIVE MORE COMMANDS
+0687   4546             ;
+0688   4546 00 00 00 00             .BYTE   $00,$00,$00,$00
+0689   454A 00 00 00 00             .BYTE   $00,$00,$00,$00
+0690   454E 00 00 00 00             .BYTE   $00,$00,$00,$00
+0691   4552 00 00 00 00             .BYTE   $00,$00,$00,$00
+0692   4556 00 00 00 00             .BYTE   $00,$00,$00,$00
+0693   455A 00                      .BYTE   $00         ;END OF TABLE
+0694   455B             ;
+0695   455B A9 ED       EDERR       LDA     #$ED        ;ERROR IN COMMAND
+0696   455D 4C 4E 24                JMP     ERROO
+0697   4560             ;
+0698   4560 B9 35 01    EDIT        LDA     CRT,Y       ;TEST FOR LINE #
+0699   4563 C9 30                   CMP     #$30
+0700   4565 90 AE                   BCC     NOCM        ;NO
+0701   4567 C9 3A                   CMP     #$3A
+0702   4569 B0 AA                   BCS     NOCM        ;NO-LET ASSM/TED PROCESS
+0703   456B A2 08       EDIT1       LDX     #$08
+0704   456D 20 E6 22                JSR     ASC.SP_DEC  ;GET LINE #
+0705   4570 20 12 22                JSR     SET.F2      ;GET LINE ADDRESS
+0706   4573 F0 51                   BEQ     TOLAR       ;NOT IN FILE
+0707   4575 B0 4F                   BCS     TOLAR       ;NO IN FILE
+0708   4577 20 BF 44                JSR     ZERBUF      ;CLEAR BUFFER
+0709   457A A2 00                   LDX     #$00
+0710   457C AD 09 01                LDA     FIRST+1     ;PUT LINE # INTO
+0711   457F 20 CD 45                JSR     NUM.BUF     ;BUFFER
+0712   4582 AD 08 01                LDA     FIRST
+0713   4585 20 CD 45                JSR     NUM.BUF
+0714   4588 A0 02                   LDY     #$02
+0715   458A B1 DD       NEW.CR      LDA     (SCRATO),Y  ;MOVE LINE
+0716   458C 30 07                   BMI     ENDLN       ;TO BUFFER
+0717   458E 9D 35 01                STA     CRT,X
+0718   4591 E8                      INX
+0719   4592 C8                      INY
+0720   4593 D0 F5                   BNE     NEW.CR
+0721   4595 29 7F       ENDLN       AND     #$7F
+0722   4597 9D 35 01                STA     CRT,X
+0723   459A A9 04                   LDA     #$04        ;PROTECT LINE #
+0724   459C 85 A1                   STA     LEN
+0725   459E C8                      INY
+0726   459F C8                      INY
+0727   45A0 C8                      INY
+0728   45A1 C8                      INY
+0729   45A2 C8                      INY
+0730   45A3 84 9F                   STY     YMAX
+0731   45A5 A0 00                   LDY     #$00
+0732   45A7 84 9E                   STY     UPDFLG
+0733   45A9 8C 15 01                STY     AUTO        ;CLEAR AUTO MODE
+0734   45AC 8C 0C 01                STY     INCBY
+0735   45AF 8C 0D 01                STY     INCBY+1
+0736   45B2 B9 35 01    DO.NUM      LDA     CRT,Y
+0737   45B5 20 5B 42                JSR     ECHAR.VEC
+0738   45B8 C8                      INY
+0739   45B9 C4 A1                   CPY     LEN
+0740   45BB 90 F5                   BCC     DO.NUM
+0741   45BD A9 5D                   LDA     #']'
+0742   45BF 20 5B 42                JSR     ECHAR.VEC
+0743   45C2 B8                      CLV
+0744   45C3 4C 91 43                JMP     CTROLZ1     ;START TO EDIT
+0745   45C6             ;
+0746   45C6 A9 00       TOLAR       LDA     #$00        ;CLEAR SCROLLING
+0747   45C8 85 A2                   STA     APP
+0748   45CA 4C 47 42                JMP     PRMT.OT     ;IGNORE COMMAND
+0749   45CD             ;
+0750   45CD 48          NUM.BUF     PHA                 ;INSERT LINE #
+0751   45CE 4A                      LSR     A           ;INTO BUFFER
+0752   45CF 4A                      LSR     A
+0753   45D0 4A                      LSR     A
+0754   45D1 4A                      LSR     A
+0755   45D2 09 30                   ORA     #$30
+0756   45D4 9D 35 01                STA     CRT,X
+0757   45D7 E8                      INX
+0758   45D8 68                      PLA
+0759   45D9 29 0F                   AND     #$0F
+0760   45DB 09 30                   ORA     #$30
+0761   45DD 9D 35 01                STA     CRT,X
+0762   45E0 E8                      INX
+0763   45E1 60                      RTS
+0764   45E2             ;
+0765   45E2 A2 08       ADR         LDX     #$08
+0766   45E4 20 E6 22                JSR     ASC.SP_DEC  ;GET LINE #
+0767   45E7 A9 FF                   LDA     #$FF
+0768   45E9 8D 0B 01                STA     LAST+1
+0769   45EC 20 12 22                JSR     SET.F2      ;GET LINE ADDRESS
+0770   45EF F0 0C                   BEQ     NOFUD       ;NOT THERE
+0771   45F1 B0 0A                   BCS     NOFUD       ;NOT THERE
+0772   45F3 A5 DE                   LDA     SCRATO+1    ;PRINT ADDRESS
+0773   45F5 20 02 34                JSR     OUT.BYT
+0774   45F8 A5 DD                   LDA     SCRATO
+0775   45FA 20 02 34                JSR     OUT.BYT
+0776   45FD 20 EA 33    NOFUD       JSR     CRLF
+0777   4600 4C 47 42                JMP     PRMT.OT
+0778   4603             ;
+0779   4603 A9 01       APPEND      LDA     #$01        ;SET APPEND FLAG
+0780   4605 85 A2                   STA     APP
+0781   4607 85 A3                   STA     DIREC       ;DIRECTION IS UP
+0782   4609 B9 35 01                LDA     CRT,Y       ;TEST FOR LINE #
+0783   460C C9 30                   CMP     #$30
+0784   460E 90 07                   BCC     APERR       ;NO
+0785   4610 C9 3A                   CMP     #$3A
+0786   4612 B0 03                   BCS     APERR       ;NO
+0787   4614 4C 6B 45                JMP     EDIT1       ;EDIT LINE
+0788   4617 A9 00       APERR       LDA     #$00
+0789   4619 85 A2                   STA     APP
+0790   461B 4C 5B 45                JMP     EDERR
+0791   461E             ;
+0792   461E 20 BF 44    PART2       JSR     ZERBUF      ;CLEAR BUFFER
+0793   4621 AD 15 01                LDA     AUTO        ;TEST FOR AUTO MODE
+0794   4624 F0 03                   BEQ     PART3       ;NO
+0795   4626 4C 66 42                JMP     FILBUF      ;CONTINUE IN AUTO MODE
+0796   4629 A5 A3       PART3       LDA     DIREC
+0797   462B F0 37                   BEQ     DOWN        ;DOWN
+0798   462D A0 00                   LDY     #$00
+0799   462F A5 9E                   LDA     UPDFLG
+0800   4631 F0 06                   BEQ     ANO1
+0801   4633 B1 DD       ANO         LDA     (SCRATO),Y
+0802   4635 C9 A0                   CMP     #$A0        ;TEST END OF LINE
+0803   4637 B0 08                   BCS     NEXT        ;YES
+0804   4639 E6 DD       ANO1        INC     SCRATO      ;NEXT CHAR
+0805   463B D0 F6                   BNE     ANO
+0806   463D E6 DE                   INC     SCRATO+1
+0807   463F D0 F2                   BNE     ANO
+0808   4641 A0 02       NEXT        LDY     #$02        ;LINE # INTO
+0809   4643 A9 00                   LDA     #$00
+0810   4645 85 9E                   STA     UPDFLG
+0811   4647 A2 00       NEXT1       LDX     #$00        ;BUFFER
+0812   4649 B1 DD                   LDA     (SCRATO),Y
+0813   464B 20 CD 45                JSR     NUM.BUF     ;HIGH BYTE
+0814   464E 88                      DEY
+0815   464F B1 DD                   LDA     (SCRATO),Y
+0816   4651 20 CD 45                JSR     NUM.BUF     ;LOW BYTE
+0817   4654 C8                      INY                 ;START OF TEXT
+0818   4655 C8                      INY
+0819   4656 B1 DD                   LDA     (SCRATO),Y  ;TEST END OF FILE
+0820   4658 F0 03                   BEQ     END.FIL     ;YES
+0821   465A 4C 8A 45                JMP     NEW.CR      ;EDIT LINE
+0822   465D A9 00       END.FIL     LDA     #$00        ;STOP SCROLLING
+0823   465F 85 A2                   STA     APP
+0824   4661 4C 66 42                JMP     FILBUF      ;INPUT FROM KEYBOARD
+0825   4664 20 8E 46    DOWN        JSR     FIL.BOT     ;TEST BOTTOM OF FILE
+0826   4667 F0 F4                   BEQ     END.FIL     ;YES
+0827   4669 A9 02                   LDA     #$02
+0828   466B 85 A1                   STA     LEN
+0829   466D 38          SUBL        SEC
+0830   466E A5 DD                   LDA     SCRATO
+0831   4670 E5 A1                   SBC     LEN         ;NEXT CHAR DOWN
+0832   4672 85 DD                   STA     SCRATO
+0833   4674 B0 02                   BCS     TSTL
+0834   4676 C6 DE                   DEC     SCRATO+1
+0835   4678 A9 01       TSTL        LDA     #$01
+0836   467A 85 A1                   STA     LEN
+0837   467C A0 01                   LDY     #$01
+0838   467E 20 8E 46                JSR     FIL.BOT     ;START OF FILE ?
+0839   4681 F0 C4                   BEQ     NEXT1       ;YES
+0840   4683 A0 00                   LDY     #$00
+0841   4685 B1 DD                   LDA     (SCRATO),Y  ;START OF LINE ?
+0842   4687 C9 A0                   CMP     #$A0
+0843   4689 90 E2                   BCC     SUBL        ;NO
+0844   468B 4C 41 46                JMP     NEXT        ;EDIT LINE
+0845   468E             ;
+0846   468E A5 DE       FIL.BOT     LDA     SCRATO+1    ;TEST FOR START
+0847   4690 CD 01 01                CMP     TXST+1      ;OF FILE
+0848   4693 D0 05                   BNE     LARG
+0849   4695 A5 DD                   LDA     SCRATO
+0850   4697 CD 00 01                CMP     TXST
+0851   469A 60          LARG        RTS
+0852   469B             ;
+0853   469B 20 E3 46    EXEC        JSR     GET.N       ;GET ADDRESS
+0854   469E A9 01                   LDA     #$01        ;SET EXECUTE FLAG
+0855   46A0 85 A4                   STA     EXFLG
+0856   46A2 85 A5                   STA     NUMFLG
+0857   46A4 A5 D1                   LDA     PROC_ADDRS  ;SET START OF FILE
+0858   46A6 85 A6                   STA     EXPTR
+0859   46A8 A5 D2                   LDA     PROC_ADDRS+1
+0860   46AA 85 A7                   STA     EXPTR+1
+0861   46AC 4C 47 42                JMP     PRMT.OT     ;FETCH CHARACTERS
+0862   46AF             ;
+0863   46AF 84 C7       EXECT       STY     SAVEYY
+0864   46B1 A5 A5                   LDA     NUMFLG      ;LINE # TO SKIP ?
+0865   46B3 F0 12                   BEQ     NOSKP       ;NO
+0866   46B5 18                      CLC
+0867   46B6 A5 A6                   LDA     EXPTR       ;SKIP LINE #
+0868   46B8 69 02                   ADC     #$02
+0869   46BA 85 A6                   STA     EXPTR
+0870   46BC 90 02                   BCC     GETCR
+0871   46BE E6 A7                   INC     EXPTR+1
+0872   46C0 A9 00       GETCR       LDA     #$00        ;CLEAR FLAG
+0873   46C2 85 A5                   STA     NUMFLG
+0874   46C4 A9 0D                   LDA     #$0D        ;END OF LINE
+0875   46C6 60                      RTS
+0876   46C7 A0 00       NOSKP       LDY     #$00
+0877   46C9 B1 A6                   LDA     (EXPTR),Y   ;GET NEXT CHAR
+0878   46CB F0 0F                   BEQ     FINEX       ;END OF FILE
+0879   46CD 10 02                   BPL     NOED        ;NOT END OF LINE
+0880   46CF E6 A5                   INC     NUMFLG      ;SET FLAG
+0881   46D1 29 7F       NOED        AND     #$7F
+0882   46D3 E6 A6                   INC     EXPTR       ;NEXT CHAR POINTER
+0883   46D5 D0 02                   BNE     RTSE
+0884   46D7 E6 A7                   INC     EXPTR+1
+0885   46D9 A4 C7       RTSE        LDY     SAVEYY
+0886   46DB 60                      RTS
+0887   46DC A9 00       FINEX       LDA     #$00        ;CLEAR EXECUTE FLAG
+0888   46DE 85 A4                   STA     EXFLG
+0889   46E0 4C 86 41                JMP     NEW.HOT     ;RESTART ASSM/TED
+0890   46E3             ;
+0891   46E3 A2 00       GET.N       LDX     #$00        ;HEX MODE
+0892   46E5 C0 50                   CPY     #$50        ;END OF LINE ?
+0893   46E7 B0 06                   BCS     N.PAR       ;YES
+0894   46E9 8E 11 01                STX     HEX_DEC
+0895   46EC 4C 60 32                JMP     PR.LAB.S    ;GET NUMBER
+0896   46EF 4C 5B 45    N.PAR       JMP     EDERR
+0897   46F2             ;
+0898   46F2 AD 00 01    RESTORE     LDA     TXST
+0899   46F5 85 D1                   STA     PROC_ADDRS
+0900   46F7 AD 01 01                LDA     TXST+1
+0901   46FA 85 D2                   STA     PROC_ADDRS+1
+0902   46FC A0 02                   LDY     #$02
+0903   46FE B1 D1                   LDA     (PROC_ADDRS),Y
+0904   4700 D0 1F                   BNE     NXTL1
+0905   4702 A9 A0                   LDA     #$A0
+0906   4704 91 D1                   STA     (PROC_ADDRS),Y
+0907   4706 D0 19                   BNE     NXTL1
+0908   4708             ;
+0909   4708 20 E3 46    FILE        JSR     GET.N       ;GET ADDRESS
+0910   470B A5 D1                   LDA     PROC_ADDRS  ;SET FILE START
+0911   470D 8D 00 01                STA     TXST
+0912   4710 A5 D2                   LDA     PROC_ADDRS+1
+0913   4712 8D 01 01                STA     TXST+1
+0914   4715 4C 21 47                JMP     NXTL1
+0915   4718 20 2B 47    NXTL        JSR     IPADDS
+0916   471B 20 2B 47                JSR     IPADDS
+0917   471E 20 2B 47    NXTL2       JSR     IPADDS
+0918   4721 A0 02       NXTL1       LDY     #$02
+0919   4723 B1 D1                   LDA     (PROC_ADDRS),Y
+0920   4725 F0 0B                   BEQ     ENDFIL
+0921   4727 30 EF                   BMI     NXTL
+0922   4729 10 F3                   BPL     NXTL2
+0923   472B             ;
+0924   472B E6 D1       IPADDS      INC     PROC_ADDRS
+0925   472D D0 02                   BNE     IPADDS1
+0926   472F E6 D2                   INC     PROC_ADDRS+1
+0927   4731 60          IPADDS1     RTS
+0928   4732             ;
+0929   4732 A5 D1       ENDFIL      LDA     PROC_ADDRS  ;SET FILE END
+0930   4734 85 D3                   STA     TPRES
+0931   4736 A5 D2                   LDA     PROC_ADDRS+1
+0932   4738 85 D4                   STA     TPRES+1
+0933   473A 4C AC 20                JMP     RAE.WARM    ;OUTPUT FILE INFO
+0934   473D             ;
+0935   473D A2 00       SORT        LDX     #$00        ;CLEAR EXCH FLAG
+0936   473F AD 04 01                LDA     STST        ;START AT BEGINNING
+0937   4742 85 AA                   STA     NXT.PTR
+0938   4744 AD 05 01                LDA     STST+1
+0939   4747 85 AB                   STA     NXT.PTR+1
+0940   4749 A0 02                   LDY     #$02        ;TEST FOR EMPTY
+0941   474B B1 AA                   LDA     (NXT.PTR),Y
+0942   474D F0 1B                   BEQ     SORT.EXIT   ;YES
+0943   474F A5 AA       NXT.LABEL   LDA     NXT.PTR     ;MAKE NEXT LABEL
+0944   4751 85 A8                   STA     CURNT       ;CURRENT LABEL
+0945   4753 A5 AB                   LDA     NXT.PTR+1
+0946   4755 85 A9                   STA     CURNT+1
+0947   4757 A0 01                   LDY     #$01        ;FIND NEXT LABEL
+0948   4759 C8          FIND.NXT    INY
+0949   475A B1 A8                   LDA     (CURNT),Y
+0950   475C 10 FB                   BPL     FIND.NXT
+0951   475E 20 D4 47                JSR     CALC.NXT    ;CHECK FOR END OF FILE
+0952   4761 A0 02                   LDY     #$02
+0953   4763 B1 AA                   LDA     (NXT.PTR),Y
+0954   4765 D0 07                   BNE     COMPARE1
+0955   4767 8A                      TXA                 ;TEST FOR NEXT PASS
+0956   4768 D0 D3                   BNE     SORT        ;YES
+0957   476A 4C 47 42    SORT.EXIT   JMP     PRMT.OT
+0958   476D C8          COMPARE     INY                 ;COMPARE CURRENT LABEL
+0959   476E B1 A8       COMPARE1    LDA     (CURNT),Y   ;WITH NEXT LABEL
+0960   4770 51 AA                   EOR     (NXT.PTR),Y ;AND EXCHANGE IF
+0961   4772 30 0A                   BMI     END.LABEL   ;NECESSARY
+0962   4774 B1 AA                   LDA     (NXT.PTR),Y
+0963   4776 D1 A8                   CMP     (CURNT),Y
+0964   4778 90 1A                   BCC     EXCHANGE
+0965   477A D0 D3                   BNE     NXT.LABEL
+0966   477C F0 EF                   BEQ     COMPARE
+0967   477E B1 AA       END.LABEL   LDA     (NXT.PTR),Y ;END OF LABEL
+0968   4780 10 0A                   BPL     END.CURNT
+0969   4782 29 7F                   AND     #$7F        ;END OF NEXT LABEL
+0970   4784 D1 A8                   CMP     (CURNT),Y
+0971   4786 F0 0C                   BEQ     EXCHANGE
+0972   4788 90 0A                   BCC     EXCHANGE
+0973   478A B0 C3                   BCS     NXT.LABEL
+0974   478C 09 80       END.CURNT   ORA     #$80        ;END OF CURRENT LABEL
+0975   478E D1 A8                   CMP     (CURNT),Y
+0976   4790 F0 BD                   BEQ     NXT.LABEL
+0977   4792 B0 BB                   BCS     NXT.LABEL
+0978   4794 A0 00       EXCHANGE    LDY     #$00        ;EXCHANGE LABELS
+0979   4796 B1 A8                   LDA     (CURNT),Y
+0980   4798 91 C8                   STA     (PUREC),Y
+0981   479A C8                      INY
+0982   479B B1 A8                   LDA     (CURNT),Y
+0983   479D 91 C8                   STA     (PUREC),Y
+0984   479F C8          CL1         INY
+0985   47A0 B1 A8                   LDA     (CURNT),Y
+0986   47A2 91 C8                   STA     (PUREC),Y
+0987   47A4 10 F9                   BPL     CL1
+0988   47A6 A0 00                   LDY     #$00
+0989   47A8 B1 AA                   LDA     (NXT.PTR),Y
+0990   47AA 91 A8                   STA     (CURNT),Y
+0991   47AC C8                      INY
+0992   47AD B1 AA                   LDA     (NXT.PTR),Y
+0993   47AF 91 A8                   STA     (CURNT),Y
+0994   47B1 C8          CL2         INY
+0995   47B2 B1 AA                   LDA     (NXT.PTR),Y
+0996   47B4 91 A8                   STA     (CURNT),Y
+0997   47B6 10 F9                   BPL     CL2
+0998   47B8 20 D4 47                JSR     CALC.NXT
+0999   47BB A0 00                   LDY     #$00
+1000   47BD B1 C8                   LDA     (PUREC),Y
+1001   47BF 91 AA                   STA     (NXT.PTR),Y
+1002   47C1 C8                      INY
+1003   47C2 B1 C8                   LDA     (PUREC),Y
+1004   47C4 91 AA                   STA     (NXT.PTR),Y
+1005   47C6 C8          CL3         INY
+1006   47C7 B1 C8                   LDA     (PUREC),Y
+1007   47C9 91 AA                   STA     (NXT.PTR),Y
+1008   47CB 10 F9                   BPL     CL3
+1009   47CD E8                      INX                 ;SET EXCH FLAG
+1010   47CE D0 01                   BNE     NXT.LAB
+1011   47D0 E8                      INX
+1012   47D1 4C 4F 47    NXT.LAB     JMP     NXT.LABEL
+1013   47D4 98          CALC.NXT    TYA                 ;CALCULATE VALUE OF
+1014   47D5 38                      SEC                 ;NEXT POINTER FROM VALUE
+1015   47D6 65 A8                   ADC     CURNT       ;OF CURRENT POINTER
+1016   47D8 85 AA                   STA     NXT.PTR     ;AND Y
+1017   47DA A5 A9                   LDA     CURNT+1
+1018   47DC 69 00                   ADC     #$00
+1019   47DE 85 AB                   STA     NXT.PTR+1
+1020   47E0 60                      RTS
+1021   47E1             ;
+1022   47E1 58 2D 52 41 TEXT        .TEXT   "X-RAY 2.0  BY  J. BROWN & R. DEANE"
+1022   47E5 59 20 32 2E
+1022   47E9 30 20 20 42
+1022   47ED 59 20 20 4A
+1022   47F1 2E 20 42 52
+1022   47F5 4F 57 4E 20
+1022   47F9 26 20 52 2E
+1022   47FD 20 44 45 41
+1022   4801 4E 45
+1023   4803 0D 0A                   .BYTE   $0D,$0A
+1024   4805 4B 49 4D 2D             .TEXT   "KIM-1 VERSION"
+1024   4809 31 20 56 45
+1024   480D 52 53 49 4F
+1024   4811 4E
+1025   4812 0D 0A                   .BYTE   $0D,$0A
+1026   4814 43 4F 50 59             .TEXT   "COPYRIGHT 1982 SATURN SOFTWARE LIMITED"
+1026   4818 52 49 47 48
+1026   481C 54 20 31 39
+1026   4820 38 32 20 53
+1026   4824 41 54 55 52
+1026   4828 4E 20 53 4F
+1026   482C 46 54 57 41
+1026   4830 52 45 20 4C
+1026   4834 49 4D 49 54
+1026   4838 45 44
+1027   483A 0D 0A 00                .BYTE   $0D,$0A,$00
+1028   483D             ;
+1029   483D             END.PGM
+1030   483D                         .END
+
+ptasm: Number of errors = 0
+
+Label        Value      Label        Value      Label        Value
+------------------      ------------------      ------------------
+ACCEPT        43E6      ACCEPT1       43EB      ADDPAD        011A
+ADR           45E2      ANO           4633      ANO1          4639
+APERR         4617      APP           00A2      APPEND        4603
+ASC.SP_DEC    22E6      ASM.COLD      2010      ASMIN         422D
+ASMIN1        4234      AUTO          0115      BCKSPC        44A8
+BEEP          4192      BEEP1         4325      BEEP11        4285
+BEEP2         43E3      BEL           0007      BKSL          005C
+BREAK         20A4      BS            0008      BUFFER        5F00
+CALC.NXT      47D4      CHAR.         43CF      CL1           479F
+CL2           47B1      CL3           47C6      CMD           452A
+CMD.PR        44D6      COLD          4196      COMPARE       476D
+COMPARE1      476E      CRLF          33EA      CRLFP         44AD
+CRLFP1        44BE      CRT           0135      CTLM.L        4318
+CTRLD         42F0      CTRLM         42FE      CTRLU         42E6
+CTRM          430C      CTROLA        427A      CTROLA1       4292
+CTROLC        42A2      CTROLH        42B4      CTROLH1       42C4
+CTROLI        42C5      CTROLJ        42D3      CTROLM        42FA
+CTROLP        432B      CTROLP1       433B      CTROLS        4343
+CTROLT        434A      CTROLT1       435A      CTROLX        4363
+CTROLX1       437D      CTROLXO       4374      CTROLY        4386
+CTROLYVEC     0000      CTROLZ        438D      CTROLZ1       4391
+CTROLZ2       439C      CURNT         00A8      D.PARM1       419E
+D.TAB         41EC      DEFAULTS      362C      DELCHR        448C
+DELCHR1       4496      DELCR         44A0      DELETE        43D7
+DIREC         00A3      DO.NUM        45B2      DOWN          4664
+DUMA          429B      ECHAR.VEC     425B      ECHAR.VEC1    4263
+ECHO          43BE      ECHO1         43CA      EDERR         455B
+EDIT          4560      EDIT1         456B      EEOF          4418
+EEOF1         441F      EEOF2         4429      EEOF3         4433
+ELABEL        5EFC      END.CURNT     478C      END.FIL       465D
+END.LABEL     477E      END.PGM       483D      ENDFIL        4732
+ENDLN         4595      ERROO         244E      ESCAPE        43A1
+ESCAPE1       43AA      ETEXT         53FC      EXCHANGE      4794
+EXEC          469B      EXECT         46AF      EXFLG         00A4
+EXPTR         00A6      FIL.BOT       468E      FILBUF        4266
+FILE          4708      FIND.NXT      4759      FINEX         46DC
+FIRST         0108      FIXED         0001      FOUD          4518
+GET.N         46E3      GETCH         423A      GETCH1        4241
+GETCR         46C0      HEX_DEC       0111      INCBY         010C
+INCHAR        3C89      INSERT        4434      INSERT1       4439
+INSERT2       4442      INSERT20      444A      INSERT3       4456
+INSERT4       446C      INTCHR        4189      IPADDS        472B
+IPADDS1       4731      KCHAR         009D      KIMBEEP       4225
+KIMGETCH      1E5A      KIMIN         41F6      KIMOUT        4217
+KIMOUTCH      1EA0      KIMPRT        422A      KIMRET        420F
+KIMSTART      1C4F      KTA           428D      KTMFLG        4195
+LARG          469A      LAST          010A      LEN           00A1
+LINE_CNT      0120      MESSUB        44CA      MESSUB1       44D5
+MOVDWN        4470      MOVDWN1       4472      MOVDWN2       447F
+N.PAR         46EF      NEW.COLD      4180      NEW.CR        458A
+NEW.HOT       4186      NEW.WARM      4183      NEXCHR        426F
+NEXCHR1       4328      NEXCHR2       43BB      NEXT          4641
+NEXT1         4647      NOCM          4515      NOED          46D1
+NOFUD         45FD      NOSKP         46C7      NUM.BUF       45CD
+NUMFLG        00A5      NXC           44EB      NXCO          44E9
+NXT.D         450F      NXT.FLD       250F      NXT.LAB       47D1
+NXT.LABEL     474F      NXT.PTR       00AA      NXTL          4718
+NXTL1         4721      NXTL2         471E      NXTLT         4505
+ORIGIN        4180      OUT.BYT       3402      PAGE_NUM      0121
+PART2         461E      PART3         4629      PAS.SPCS      2512
+PR.LAB.S      3260      PRINT_CTL     011F      PRMT.OT       4247
+PRMT.OUT      4253      PROC_ADDRS    00D1      PROMPT        25AF
+PUREC         00C8      RAE.HOT       205C      RAE.WARM      20AC
+RESTORE       46F2      RTSE          46D9      SAVEYY        00C7
+SBD           1742      SCRATCH       00A0      SCRATO        00DD
+SET.F2        2212      SETUP         41BE      SETUP1        41CC
+SHIFT         0002      SLABEL        5400      SORT          473D
+SORT.EXIT     476A      SPC           0020      STBUFF        4269
+STEXT         483D      STST          0104      SUBL          466D
+TEXT          47E1      TOG1          3C73      TOGO          3C7E
+TOLAR         45C6      TOPMEM        6000      TOUT          418C
+TPRES         00D3      TSTL          4678      TTYOUT        418F
+TXST          0100      UPDATE        43F3      UPDATE1       43FA
+UPDATE2       4401      UPDATE3       4409      UPDATE4       4413
+UPDFLG        009E      WARM          41B5      YMAX          009F
+ZERBUF        44BF      ZERBUF1       44C3

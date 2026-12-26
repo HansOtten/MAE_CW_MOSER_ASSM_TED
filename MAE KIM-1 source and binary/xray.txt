@@ -1,0 +1,24 @@
+X-RAY now runs on the KIM-1, with your echo method built in. I tested it only in my own emulator, with the KIM monitor calls simulated, so your KIM-1 simulator is the next real test.
+
+To try it: load assmted_xray_kim.bin at $2000 and start at $4180. It contains the fixed assembler and X-RAY, up to $483C. xray_kim.asm is the source and xray_kim.bin is X-RAY alone.
+
+How it works
+
+Echo: KIMIN sets bit 0 of SBD to 0 while it reads a character, then back to 1. I left out the flag, because X-RAY always prints the characters itself. The assembler's own input still echoes as before.
+Registers: the input and output routines both save X and Y. They also clear V, because X-RAY uses BVC as "branch always".
+Hook: X-RAY changes the prompt, the input routine and the default memory areas of the assembler in memory. After the first start, $2000 and $2003 also give you X-RAY.
+Assembler version: set FIXED to 1 for the fixed assembler or 0 for the original. With the wrong one, X-RAY returns to the KIM monitor instead of crashing.
+
+What works: the line editor, ED line, AP, AD, FL, RE, EX and SO. I ran 12 editing sessions on both this and the SYM-1 version, and the screens were the same. The original assembler gave the same results too.
+
+What is different from the SYM-1
+
+^S goes to the KIM monitor, and G brings you back.
+^Y jumps to $0000, as in the assembler itself.
+TA, SA and the disk commands are gone.
+There is no printer driver; there is room for a jump to yours at KIMPRT.
+
+Two things to know
+
+Memory: the text file now starts at $483D and ends at $53FC, so about 3K. If you have more RAM, raise TOPMEM in the source.
+Speed: X-RAY prints at least three characters for every key, and more in the middle of a line. At a low baud rate, or when you paste text, characters can get lost
